@@ -104,6 +104,8 @@ export function fromAiSdkResult(result, { name } = {}) {
   }
   const steps = [];
   const prose = [];
+  const callIds = new Map();
+  const evidenceByGroup = [];
   result.steps.forEach((s, gi) => {
     if (!isRecord(s)) throw new RecordError(`step ${gi}: expected an object`);
     if (typeof s.text === 'string' && s.text.trim()) prose.push(s.text);
@@ -114,9 +116,53 @@ export function fromAiSdkResult(result, { name } = {}) {
       const tool = c.toolName ?? c.name;
       if (typeof tool !== 'string') throw new RecordError(`step ${gi}: tool call has no toolName`);
       const args = c.input ?? c.args ?? {};
-      steps.push({ group: gi, tool, args });
+      const step = { group: gi, tool, args };
+      steps.push(step);
+      if (typeof c.toolCallId === 'string' && c.toolCallId.trim()) {
+        // IDs may be reused by some providers. Do not guess at which invocation
+        // a delayed or repeated output belongs to.
+        const id = c.toolCallId;
+        callIds.set(id, callIds.has(id) ? null : { step, terminal: false });
+      }
+    }
+    // In SDK 5+ the toolResults getter filters content to only tool-result parts,
+    // omitting tool-error. Prefer content and don't count the same result twice.
+    // SDK 4 and callers who project toolResults alone can still report success.
+    if (s.content !== undefined) {
+      if (Array.isArray(s.content)) evidenceByGroup.push([gi, s.content, true]);
+    } else if (Array.isArray(s.toolResults)) {
+      evidenceByGroup.push([gi, s.toolResults, false]);
     }
   });
+  for (const [group, parts, fromContent] of evidenceByGroup) {
+    for (const part of parts) {
+      if (!isRecord(part)) continue;
+      const id = part.toolCallId;
+      const call = callIds.get(id);
+      if (!call) continue;
+      const { type, preliminary } = part;
+      if (fromContent && type !== 'tool-result' && type !== 'tool-error') continue;
+      const legacy = (type === 'tool-result' || (!fromContent && type === undefined)) &&
+        Object.hasOwn(part, 'result') && !Object.hasOwn(part, 'output');
+      const success = (type === 'tool-result' && Object.hasOwn(part, 'output') &&
+        !Object.hasOwn(part, 'result')) || legacy;
+      const failure = type === 'tool-error' && Object.hasOwn(part, 'error');
+      const invalid =
+        call.terminal || call.step.group !== group || part.toolName !== call.step.tool ||
+        part.status !== undefined ||
+        (preliminary !== undefined && typeof preliminary !== 'boolean') ||
+        (success === failure) ||
+        (success && Object.hasOwn(part, 'error')) ||
+        (failure && (preliminary === true || Object.hasOwn(part, 'output')));
+      if (invalid) {
+        delete call.step.ok;
+        callIds.set(id, null);
+      } else if (preliminary !== true) {
+        call.step.ok = success;
+        call.terminal = true;
+      }
+    }
+  }
   return makeTrace({ source: 'ai-sdk', name, steps, prose });
 }
 

@@ -189,3 +189,72 @@ test('AI SDK reports malformed step and tool-call envelopes as RecordError', () 
     });
   }
 });
+
+// Completed SDK steps report outcome evidence separately from the call shape.
+const sdkCall = (id, name = 'read', input = {}) => ({ type: 'tool-call', toolCallId: id, toolName: name, input });
+const sdkOutput = (id, output, extra = {}) => ({ type: 'tool-result', toolCallId: id, toolName: 'read', output, ...extra });
+const sdkError = (id, error, extra = {}) => ({ type: 'tool-error', toolCallId: id, toolName: 'read', error, ...extra });
+const sdkFlags = (...steps) => fromAiSdkResult({ steps }).steps.map((s) => s.ok);
+
+test('AI SDK completion uses matching call identifiers rather than parallel output order', () => {
+  const toolCalls = ['good', 'failed', 'pending'].map((id) => sdkCall(id));
+  const success = sdkOutput('good', { secret: 'synthetic-result', exitCode: 3, artifacts: [] });
+  const failed = sdkError('failed', new Error('synthetic-error'));
+  const trace = fromAiSdkResult({ steps: [{ toolCalls, content: [...toolCalls, failed, success], toolResults: [success] }] });
+  assert.deepEqual(trace.steps.map((s) => s.ok), [true, false, undefined]);
+  assert.deepEqual(trace.steps.map((s) => s.group), [0, 0, 0]);
+  assert.doesNotMatch(JSON.stringify(trace), /synthetic-result|synthetic-error|exitCode|artifacts/);
+});
+
+test('AI SDK legacy v4 result and v5 projection can provide evidence without content', () => {
+  assert.deepEqual(sdkFlags({ toolCalls: [{ toolCallId: 'legacy', toolName: 'read', args: {} }],
+    toolResults: [{ type: 'tool-result', toolCallId: 'legacy', toolName: 'read', args: {}, result: false }] },
+    { toolCalls: [sdkCall('modern')], toolResults: [sdkOutput('modern', undefined)] }), [true, true]);
+});
+
+test('AI SDK preliminary, missing, invalid and mismatched evidence cannot become success', () => {
+  const toolCalls = ['preliminary', 'missing', 'wrong-name', 'bad-shape', 'wrong-type', 'approval', 'status', 'mixed', 'final'].map((id) => sdkCall(id));
+  assert.deepEqual(sdkFlags({ toolCalls, content: [...toolCalls,
+    sdkOutput('preliminary', 'working', { preliminary: true }),
+    sdkOutput('wrong-name', 'bad', { toolName: 'write' }),
+    { type: 'tool-result', toolCallId: 'bad-shape', toolName: 'read' },
+    sdkOutput('wrong-type', 'bad', { preliminary: 'false' }),
+    { type: 'tool-approval-request', toolCallId: 'approval', toolName: 'read' },
+    sdkOutput('status', 'working', { status: 'running' }),
+    sdkOutput('mixed', 'done', { result: 'other' }),
+    sdkOutput('final', 'working', { preliminary: true }), sdkOutput('final', 'done'),
+  ] }), [undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, true]);
+});
+
+test('AI SDK repeated terminal records and duplicate call IDs are unavailable, not optimistic', () => {
+  const toolCalls = [sdkCall('dup-call'), sdkCall('dup-call'), sdkCall('dup-result'), sdkCall('valid')];
+  assert.deepEqual(sdkFlags({ toolCalls, content: [...toolCalls, sdkOutput('dup-call', 'done'),
+    sdkOutput('dup-result', 'done'), sdkError('dup-result', 'failed'), sdkOutput('valid', 'done')] }),
+  [undefined, undefined, undefined, true]);
+});
+
+test('AI SDK outcomes never attach across ambiguous or mismatched steps', () => {
+  assert.deepEqual(sdkFlags(
+    { toolCalls: [sdkCall('late'), sdkCall('reuse'), sdkCall('unique'), sdkCall('duplicate-late')], toolResults: [sdkOutput('reuse', 1), sdkOutput('unique', 1), sdkOutput('duplicate-late', 1)] },
+    { toolCalls: [sdkCall('reuse'), sdkCall('other')], toolResults: [sdkOutput('late', 1), sdkOutput('reuse', 2), sdkOutput('other', 1), sdkError('duplicate-late', 'bad')] },
+  ), [undefined, undefined, true, undefined, undefined, true]);
+});
+
+test('AI SDK result evidence is optional and cannot override authoritative malformed or missing modern content', () => {
+  const toolCalls = [sdkCall('a')];
+  assert.deepEqual(sdkFlags({ toolCalls, content: [], toolResults: [sdkOutput('a', 'done')] },
+    { toolCalls: [sdkCall('b')], content: null, toolResults: [sdkOutput('b', 'done')] },
+    { toolCalls: [sdkCall('c')], toolResults: [{ type: 'tool-error', toolCallId: 'c', toolName: 'read', output: 'bad' }] }),
+  [undefined, undefined, undefined]);
+});
+
+test('AI SDK success snapshot rejects errored or incomplete runs only in outcome assertion mode', () => {
+  const toolCalls = [sdkCall('a', 'read', { path: 'example.txt' })];
+  const good = fromAiSdkResult({ steps: [{ toolCalls, content: [...toolCalls, sdkOutput('a', 'done')] }] });
+  const bad = fromAiSdkResult({ steps: [{ toolCalls, content: [...toolCalls, sdkError('a', 'failed')] }] });
+  const incomplete = fromAiSdkResult({ steps: [{ toolCalls, content: toolCalls }] });
+  assert.equal(matchTrace(bad, good).pass, true);
+  assert.equal(matchTrace(good, good, { outcomes: 'assert' }).pass, true);
+  assert.deepEqual(matchTrace(bad, good, { outcomes: 'assert' }).problems.map((p) => p.kind), ['outcome']);
+  assert.deepEqual(matchTrace(incomplete, good, { outcomes: 'assert' }).problems.map((p) => p.kind), ['outcome-unavailable']);
+});

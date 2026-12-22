@@ -219,6 +219,18 @@ node src/cli.js match actual.trace.json expected.trace.json --config outcome-con
 The diff header prints `outcomes=assert` or `outcomes=ignore`, so test output shows which contract
 was applied.
 
+### When a successful tool call still fails the task
+
+Suppose two runs record the same successful `Fetch` and `WriteReport` calls. The default comparison
+passes because the calls, arguments and order agree. If the expected trace records `out/report.json`
+with `exists: true`, an actual trace that records `exists: false` fails with `outcomes: 'assert'`,
+even though `WriteReport` recorded `ok: true`.
+
+An empty JSON report can be correct. If the expected report is `[]`, record the hash of those
+expected bytes. An actual report with those same empty-result bytes passes. An empty report fails
+if the snapshot expects findings and records a different hash. The matcher compares recorded
+evidence; it does not open the report.
+
 ## Run it
 
 ```bash

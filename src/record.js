@@ -134,6 +134,9 @@ export function fromClaudeTranscript(text, { name, includeSidechains = false } =
   const steps = [];
   const prose = [];
   const groupIds = new Map();
+  // Keep main and sidechain evidence separate even when both are requested. A null
+  // entry means ambiguous evidence (e.g. a duplicate ID), never a successful call.
+  const callsByScope = [new Map(), new Map()];
   let malformed = 0;
   let lineNo = 0;
 
@@ -151,10 +154,41 @@ export function fromClaudeTranscript(text, { name, includeSidechains = false } =
       malformed++;
       continue;
     }
-    if (rec.type !== 'assistant') continue;
     if (rec.isSidechain && !includeSidechains) continue;
     const content = rec.message?.content;
     if (!Array.isArray(content)) continue;
+    const callIds = callsByScope[rec.isSidechain ? 1 : 0];
+    if (rec.type === 'user' && (rec.message.role === undefined || rec.message.role === 'user')) {
+      for (const block of content) {
+        if (!isRecord(block) || block.type !== 'tool_result' ||
+            typeof block.tool_use_id !== 'string' || !block.tool_use_id.trim()) continue;
+        const id = block.tool_use_id;
+        const call = callIds.get(id);
+        // A result without a prior call must not attach to a later one.
+        if (!call) {
+          callIds.set(id, null);
+          continue;
+        }
+
+        const { is_error: isError, status } = block;
+        // Anthropic tool results omit is_error on success; running results are
+        // nonterminal. Unknown/malformed evidence must leave ok unavailable.
+        const invalid =
+          call.terminal || call.toolset !== block.toolset_name ||
+          (isError !== undefined && (typeof isError !== 'boolean' || status !== undefined)) ||
+          (status !== undefined && !['running', 'completed', 'failed'].includes(status)) ||
+          (block.content !== undefined && typeof block.content !== 'string' && !Array.isArray(block.content));
+        if (invalid) {
+          delete call.step.ok;
+          callIds.set(id, null);
+        } else if (status !== 'running') {
+          call.step.ok = status !== 'failed' && isError !== true;
+          call.terminal = true;
+        }
+      }
+      continue;
+    }
+    if (rec.type !== 'assistant') continue;
     // Every tool_use in one request shares a batch. Fall back to the record uuid when a
     // transcript has no requestId, which happens for replayed or synthesised records.
     const rid = rec.requestId ?? rec.uuid ?? `line:${lineNo}`;
@@ -165,7 +199,19 @@ export function fromClaudeTranscript(text, { name, includeSidechains = false } =
       if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
         prose.push(block.text);
       } else if (block.type === 'tool_use' && typeof block.name === 'string') {
-        steps.push({ group, tool: block.name, args: block.input ?? {} });
+        const step = { group, tool: block.name, args: block.input ?? {} };
+        steps.push(step);
+        if (typeof block.id === 'string' && block.id.trim()) {
+          if (callIds.has(block.id)) {
+            // Replayed or duplicate call IDs are ambiguous: do not attach their
+            // result to either call, even if the first previously had evidence.
+            const prior = callIds.get(block.id);
+            if (prior) delete prior.step.ok;
+            callIds.set(block.id, null);
+          } else {
+            callIds.set(block.id, { step, terminal: false, toolset: block.toolset_name });
+          }
+        }
       }
     }
   }

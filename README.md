@@ -55,7 +55,7 @@ than described.
 
 <!-- generated:begin -->
 
-**133 tests**, **7 fixture pairs** (2 that must be tolerated, 5 that must fail) run against **3 presets** = **21 matrix cells**, all of them re-derived independently by `scripts/check_independent.py`. The fixture traces hold 49 recorded tool calls. **0 normalisers** are on by default and **12** are available and off.
+**140 tests**, **7 fixture pairs** (2 that must be tolerated, 5 that must fail) run against **3 presets** = **21 matrix cells**, all of them re-derived independently by `scripts/check_independent.py`. The fixture traces hold 49 recorded tool calls. **0 normalisers** are on by default and **12** are available and off.
 
 | case | `strict` | `default` | `loose` | should be |
 |---|---|---|---|---|
@@ -203,6 +203,19 @@ SHA-256 values, and hashes attached to `exists: false` are rejected while loadin
 
 Version 1 and versionless legacy traces still load and compare structurally. Assertion mode reports
 their outcome evidence as unavailable. It does not infer success from a legacy trace.
+
+When extracting a Claude Code JSONL transcript, a `tool_use` is paired with its later
+`tool_result` by ID, not by result order. The result's `is_error: true` records
+`ok: false`; a completed non-error result records `ok: true` (including the ordinary
+success form that omits `is_error`). A running-only result, missing result, or ambiguous
+or malformed status leaves `ok` unavailable. Sidechain results cannot supply a main
+trace's evidence. This follows Anthropic's
+[tool result format](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls).
+
+Extraction does not copy result contents into the trace or infer an exit code or
+artifact hash from text. It records the tool's reported status, not independently
+verified task success. Supply separately observed artifact evidence through the
+recorder for a stronger outcome contract.
 
 For CLI comparison, put the mode in a config file:
 

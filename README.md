@@ -55,7 +55,7 @@ than described.
 
 <!-- generated:begin -->
 
-**140 tests**, **7 fixture pairs** (2 that must be tolerated, 5 that must fail) run against **3 presets** = **21 matrix cells**, all of them re-derived independently by `scripts/check_independent.py`. The fixture traces hold 49 recorded tool calls. **0 normalisers** are on by default and **12** are available and off.
+**147 tests**, **7 fixture pairs** (2 that must be tolerated, 5 that must fail) run against **3 presets** = **21 matrix cells**, all of them re-derived independently by `scripts/check_independent.py`. The fixture traces hold 49 recorded tool calls. **0 normalisers** are on by default and **12** are available and off.
 
 | case | `strict` | `default` | `loose` | should be |
 |---|---|---|---|---|
@@ -203,6 +203,18 @@ SHA-256 values, and hashes attached to `exists: false` are rejected while loadin
 
 Version 1 and versionless legacy traces still load and compare structurally. Assertion mode reports
 their outcome evidence as unavailable. It does not infer success from a legacy trace.
+
+For an [AI SDK result](https://ai-sdk.dev/docs/ai-sdk-core/tools-and-tool-calling),
+`fromAiSdkResult` pairs calls with reported outputs by unique `toolCallId` and matching
+tool name in the same step, not by array order. SDK 5+ step `content` includes
+both result and error parts: a final `tool-result` records `ok: true`, and a
+`tool-error` records `ok: false`. The SDK's success-only `toolResults` view is
+used when content is absent, including SDK 4 results with a `result` field.
+Preliminary results, missing or malformed evidence, repeated terminal outputs,
+and ambiguous IDs do not establish success. Cross-step output correlation is
+not supported. Output/error payloads are not retained by this adapter; status
+means the SDK reported a result, not that a command exited successfully or
+that the tool fulfilled its business purpose.
 
 When extracting a Claude Code JSONL transcript, a `tool_use` is paired with its later
 `tool_result` by ID, not by result order. The result's `is_error: true` records

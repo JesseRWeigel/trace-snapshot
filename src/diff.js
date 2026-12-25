@@ -60,7 +60,7 @@ export function renderDiff(result, opts = {}) {
   lines.push('');
 
   // Only print equal runs near a divergence, so a 400-call trace stays readable.
-  const interesting = result.ops.map((o) => o.op !== 'equal' || (o.outcomeProblems?.length ?? 0) > 0);
+  const interesting = result.ops.map((o) => o.op !== 'equal' || o.batchBoundaryProblem || (o.outcomeProblems?.length ?? 0) > 0);
   const show = result.ops.map((_, i) =>
     interesting.slice(Math.max(0, i - context), i + context + 1).some(Boolean),
   );
@@ -77,10 +77,14 @@ export function renderDiff(result, opts = {}) {
     }
     if (o.op === 'equal') {
       const s = o.e.step;
+      if (o.batchBoundaryProblem) {
+        lines.push(c.bold(`${MARK.change}[${s.i}] ${s.tool}  batch boundary differs`));
+        lines.push(c.red(`      ${o.batchBoundaryProblem.message}`));
+      }
       if (o.outcomeProblems?.length) {
         lines.push(c.bold(`${MARK.change}[${s.i}] ${s.tool}  outcome assertions differ`));
         for (const p of o.outcomeProblems) lines.push(c.red(`      ${p.message}`));
-      } else {
+      } else if (!o.batchBoundaryProblem) {
         lines.push(c.dim(`${MARK.equal}[${s.i}] ${s.tool} ${argSummary(s.args)}`));
       }
     } else if (o.op === 'change') {

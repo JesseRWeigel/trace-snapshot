@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeTrace, TraceError, parseTrace, serialiseTrace, canonicalJson } from '../src/trace.js';
 import { matchTrace, stepKey, comparableArgs } from '../src/match.js';
+import { renderDiff } from '../src/diff.js';
 import { resolveConfig, ConfigError, PRESETS } from '../src/presets.js';
 import { resolveNormalisers, DEFAULT_NORMALISERS } from '../src/normalise.js';
 
@@ -255,4 +256,25 @@ test('stepKey folds the args policy in and drops them entirely under ignore', ()
 test('an empty snapshot and an empty run match, and an empty snapshot rejects any call', () => {
   assert.equal(matchTrace(T([]), T([]), { preset: 'default' }).pass, true);
   assert.equal(matchTrace(T([R(0, 'a')]), T([]), { preset: 'default' }).pass, false);
+});
+
+test('groups catches merged or split batches even when every flattened call aligns', () => {
+  const sequential = T([R(0, 'report.json'), W(1, 'report.json')]);
+  const parallel = T([R(91, 'report.json'), W(91, 'report.json')]);
+  for (const [actual, expected] of [[parallel, sequential], [sequential, parallel]]) {
+    const r = matchTrace(actual, expected);
+    assert.equal(r.pass, false);
+    assert.equal(r.summary.equal, 2);
+    assert.equal(r.problems[0].kind, 'order');
+    assert.match(r.problems[0].message, /batch boundary changed before Write/);
+    assert.match(renderDiff(r), /\[1\] Write  batch boundary differs/);
+    assert.equal(matchTrace(actual, expected, { order: 'strict' }).pass, true);
+    assert.equal(matchTrace(actual, expected, { order: 'any' }).pass, true);
+  }
+});
+
+test('groups compares relative batch boundaries, not recorder-local labels', () => {
+  const expected = T([R(4, 'a'), R(4, 'b'), W(9, 'out')]);
+  const actual = T([R(17, 'b'), R(17, 'a'), W(20, 'out')]);
+  assert.equal(matchTrace(actual, expected).pass, true);
 });

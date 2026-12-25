@@ -557,6 +557,32 @@ export function matchTrace(actual, expected, configInput = {}) {
     }
   }
 
+  // A flattened LCS can align every call even when two dependent turns were
+  // merged into one parallel batch (or one parallel batch was split). When
+  // all calls aligned, their consecutive batch boundaries must also agree.
+  // Compare transitions, not raw group IDs, which are recorder-local.
+  if (cfg.order === 'groups' && ops.every((o) => o.op === 'equal')) {
+    for (let i = 1; i < ops.length; i++) {
+      const previous = ops[i - 1];
+      const current = ops[i];
+      const expectedBoundary = previous.e.scope !== current.e.scope;
+      const actualBoundary = previous.a.scope !== current.a.scope;
+      if (expectedBoundary !== actualBoundary) {
+        const problem = {
+          kind: 'order',
+          tool: current.e.step.tool,
+          expectedIndex: current.e.step.i,
+          actualIndex: current.a.step.i,
+          message: `batch boundary changed before ${current.e.step.tool}: expected ` +
+            `${expectedBoundary ? 'a new batch' : 'the same batch'}, actual ` +
+            `${actualBoundary ? 'a new batch' : 'the same batch'}`,
+        };
+        current.batchBoundaryProblem = problem;
+        problems.push(problem);
+      }
+    }
+  }
+
   const summary = {
     equal: ops.filter((o) => o.op === 'equal').length,
     changed: ops.filter((o) => o.op === 'change').length,

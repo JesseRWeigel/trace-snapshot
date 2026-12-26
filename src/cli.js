@@ -83,7 +83,25 @@ export function positionalArgs(argv) {
   return out;
 }
 
+// A permissive parser is dangerous for match: a typo or missing configuration
+// must not silently evaluate against the default policy and return a passing result.
+function validateMatchOptions(argv) {
+  const seen = new Set();
+  for (let i = 0; i < argv.length; i++) {
+    const option = argv[i];
+    if (!option.startsWith('-')) continue;
+    if (!['--preset', '--config', '--no-colour'].includes(option)) die(`unknown option ${option} for match`);
+    if (seen.has(option)) die(`duplicate option ${option}`);
+    seen.add(option);
+    if (VALUE_FLAGS.has(option)) {
+      const value = argv[++i];
+      if (!value || value.startsWith('-')) die(`${option} requires a value`);
+    }
+  }
+}
+
 function cmdMatch(argv) {
+  validateMatchOptions(argv);
   const positional = positionalArgs(argv);
   if (positional.length < 2) die('match needs <run.json> <snapshot.json>');
   const actual = readTrace(positional[0]);

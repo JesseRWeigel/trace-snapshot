@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
@@ -31,3 +34,38 @@ test('match still runs the requested preset with reordered valid flags', () => {
   const strictResult = invoke('match', '--preset', 'strict', run, '--no-colour', snapshot);
   assert.equal(strictResult.status, 1, strictResult.stderr);
 });
+
+for (const [rule, expected, benign, counterfeit] of [
+  [{ policy: 'type', type: 'number' }, 42, 17, '<type:number>'],
+  [{ policy: 'regex', pattern: '^job-' }, 'job-old', 'job-new', '<regex:^job->'],
+  [{ policy: 'oneOf', values: ['fast', 'slow'] }, 'fast', 'slow', '<oneOf:["fast","slow"]>'],
+]) {
+  test(`match distinguishes literal arguments from ${rule.policy} acceptance markers`, () => {
+    const dir = mkdtempSync(join(tmpdir(), 'trace-rule-'));
+    try {
+      const baseline = join(dir, 'baseline.json');
+      const actual = join(dir, 'actual.json');
+      const config = join(dir, 'config.json');
+      const writeTrace = (file, value) => writeFileSync(file, JSON.stringify({
+        version: 2, steps: [{ tool: 'Check', args: { value } }],
+      }));
+      writeFileSync(config, JSON.stringify({ argRules: [{ key: 'value', ...rule }] }));
+      writeTrace(baseline, expected);
+      writeTrace(actual, benign);
+      assert.equal(invoke('match', actual, baseline, '--config', config).status, 0, rule.policy);
+      writeTrace(actual, counterfeit);
+      const result = invoke('match', actual, baseline, '--config', config);
+      assert.equal(result.status, 1, rule.policy + ': ' + result.stdout + result.stderr);
+      assert.match(result.stdout, /arguments differ/);
+      // A raw JSON array must not collide with the new internal comparison representation either.
+      writeTrace(actual, ['accepted', counterfeit]);
+      assert.equal(invoke('match', actual, baseline, '--config', config).status, 1, rule.policy);
+      // Preserve exact comparison for two identical unmatched values.
+      writeTrace(baseline, counterfeit);
+      writeTrace(actual, counterfeit);
+      assert.equal(invoke('match', actual, baseline, '--config', config).status, 0, rule.policy);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}

@@ -35,7 +35,14 @@ export function makeTrace({ version = TRACE_VERSION, source = 'unknown', name, s
     throw new TraceError(`trace version ${version}, this build understands ${LEGACY_TRACE_VERSION} and ${TRACE_VERSION}`);
   }
   if (!Array.isArray(steps)) throw new TraceError('steps must be an array');
+  // Missing batch IDs imply separate calls, never membership in any explicitly
+  // recorded batch (including IDs used later in the same trace).
+  const explicitGroups = new Set(steps.filter(s => Number.isInteger(s?.group)).map(s => s.group));
   let autoGroup = 0;
+  const nextGroup = () => {
+    while (explicitGroups.has(autoGroup)) autoGroup++;
+    return autoGroup++;
+  };
   const out = steps.map((s, i) => {
     if (!s || typeof s.tool !== 'string' || !s.tool) {
       throw new TraceError(`step ${i} has no tool name`);
@@ -82,7 +89,7 @@ export function makeTrace({ version = TRACE_VERSION, source = 'unknown', name, s
         };
       });
     }
-    const group = Number.isInteger(s.group) ? s.group : autoGroup++;
+    const group = Number.isInteger(s.group) ? s.group : nextGroup();
     return {
       i,
       group,

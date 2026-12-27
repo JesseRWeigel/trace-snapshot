@@ -35,8 +35,9 @@ const DROP = Symbol('drop');
 
 /**
  * Apply one argRule to a value, symmetrically. A pattern-shaped rule collapses the value to a
- * token when it satisfies the pattern and leaves it raw when it does not, so two sides compare
- * equal exactly when both satisfy it. No knowledge of the other side is required.
+ * tagged value when the pattern is satisfied, and a differently tagged raw value otherwise.
+ * Wrapping both prevents literal arguments colliding with acceptance markers. Identical unmatched
+ * values still compare exactly. No knowledge of the other side is required.
  */
 function applyRule(rule, value, normalisers) {
   switch (rule.policy) {
@@ -48,15 +49,15 @@ function applyRule(rule, value, normalisers) {
       return normaliseValue(value, normalisers, rule.key);
     case 'regex':
       return typeof value === 'string' && new RegExp(rule.pattern).test(value)
-        ? `<regex:${rule.pattern}>`
-        : value;
+        ? ['accepted', `<regex:${rule.pattern}>`]
+        : ['raw', value];
     case 'oneOf':
       return rule.values.some((v) => canonicalJson(v) === canonicalJson(value))
-        ? `<oneOf:${canonicalJson(rule.values)}>`
-        : value;
+        ? ['accepted', `<oneOf:${canonicalJson(rule.values)}>`]
+        : ['raw', value];
     case 'type': {
       const t = Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value;
-      return t === rule.type ? `<type:${rule.type}>` : value;
+      return t === rule.type ? ['accepted', `<type:${rule.type}>`] : ['raw', value];
     }
     default:
       return value;

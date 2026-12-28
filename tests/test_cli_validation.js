@@ -69,3 +69,37 @@ for (const [rule, expected, benign, counterfeit] of [
     }
   });
 }
+
+test('match refuses malformed config files rather than returning a passing verdict', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trace-config-'));
+  try {
+    const baseline = join(dir, 'baseline.json');
+    const actual = join(dir, 'actual.json');
+    const config = join(dir, 'config.json');
+    const writeTrace = (file, ok) => writeFileSync(file, JSON.stringify({
+      version: 2, steps: [{ tool: 'Check', args: {}, ok }],
+    }));
+    writeTrace(baseline, true);
+    writeTrace(actual, false);
+    const cases = [
+      ['{"outcome":"assert"}', /unknown config field "outcome"/],
+      ['null', /config must be an object/],
+      ['[]', /config must be an object/],
+      ['"outcomes"', /config must be an object/],
+      ['{', /not valid JSON/],
+    ];
+    for (const [contents, diagnostic] of cases) {
+      writeFileSync(config, contents);
+      const result = invoke('match', actual, baseline, '--config', config);
+      assert.equal(result.status, 2, contents + ': ' + result.stdout + result.stderr);
+      assert.match(result.stderr, diagnostic);
+      assert.equal(result.stdout, '');
+    }
+    writeFileSync(config, '{"outcomes":"assert"}');
+    const result = invoke('match', actual, baseline, '--config', config);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /outcome assertions differ/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

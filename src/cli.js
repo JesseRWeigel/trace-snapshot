@@ -14,7 +14,7 @@ import { parseTrace, serialiseTrace, makeTrace } from './trace.js';
 import { fromClaudeTranscript } from './record.js';
 import { matchTrace } from './match.js';
 import { renderDiff } from './diff.js';
-import { PRESETS, PRESET_NAMES } from './presets.js';
+import { ConfigError, PRESETS, PRESET_NAMES } from './presets.js';
 import { NORMALISERS, DEFAULT_NORMALISERS, OPTIONAL_NORMALISERS, normaliserHits } from './normalise.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -58,7 +58,22 @@ function loadConfig(argv) {
   const cfgFile = flag(argv, '--config');
   if (cfgFile) {
     if (!fs.existsSync(cfgFile)) die(`no such config: ${cfgFile}`);
-    cfg = { ...cfg, ...JSON.parse(fs.readFileSync(cfgFile, 'utf8')) };
+    let input;
+    try {
+      input = JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
+    } catch (error) {
+      if (error instanceof SyntaxError) die(`${cfgFile}: not valid JSON: ${error.message}`);
+      throw error;
+    }
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+      die(`${cfgFile}: config must be an object`);
+    }
+    for (const key of Object.keys(input)) {
+      if (key !== 'preset' && !Object.hasOwn(PRESETS.default, key)) {
+        die(`${cfgFile}: unknown config field ${JSON.stringify(key)}`);
+      }
+    }
+    cfg = { ...cfg, ...input };
   }
   return cfg;
 }
@@ -106,7 +121,13 @@ function cmdMatch(argv) {
   if (positional.length < 2) die('match needs <run.json> <snapshot.json>');
   const actual = readTrace(positional[0]);
   const expected = readTrace(positional[1]);
-  const result = matchTrace(actual, expected, loadConfig(argv));
+  let result;
+  try {
+    result = matchTrace(actual, expected, loadConfig(argv));
+  } catch (error) {
+    if (error instanceof ConfigError) die(error.message);
+    throw error;
+  }
   process.stdout.write(renderDiff(result, { colour: process.stdout.isTTY && !argv.includes('--no-colour') }) + '\n');
   return result.pass ? 0 : 1;
 }

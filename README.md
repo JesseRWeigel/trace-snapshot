@@ -55,7 +55,7 @@ than described.
 
 <!-- generated:begin -->
 
-**162 tests**, **7 fixture pairs** (2 that must be tolerated, 5 that must fail) run against **3 presets** = **21 matrix cells**, all of them re-derived independently by `scripts/check_independent.py`. The fixture traces hold 49 recorded tool calls. **0 normalisers** are on by default and **12** are available and off.
+**163 tests**, **7 fixture pairs** (2 that must be tolerated, 5 that must fail) run against **3 presets** = **21 matrix cells**, all of them re-derived independently by `scripts/check_independent.py`. The fixture traces hold 49 recorded tool calls. **0 normalisers** are on by default and **12** are available and off.
 
 | case | `strict` | `default` | `loose` | should be |
 |---|---|---|---|---|
@@ -103,10 +103,10 @@ results came back.
 The `groups` order policy therefore sorts calls inside a batch and keeps the batches ordered.
 Three parallel reads compare equal in any order. A write followed by a read of the same file does
 not, because those are two batches. A batch is one element of `result.steps` in the AI SDK, and
-one `requestId` in a Claude Code session file. When all calls align, the comparison also
-checks the boundaries between batches: merging dependent turns into a single parallel batch
-(or splitting a batch) fails even if the flattened order looks identical. Raw group IDs may
-differ between traces.
+one `requestId` in a Claude Code session file. The comparison checks the boundaries between
+aligned calls: merging dependent turns into a single parallel batch (or splitting a batch)
+fails even if the flattened order looks identical, including when extra or missing calls are
+allowed. Raw group IDs may differ between traces.
 
 The whole comparison then reduces to one idea: **the order policy decides the granularity of
 sorting** (`strict` none, `groups` within a batch, `any` everything), and the two resulting

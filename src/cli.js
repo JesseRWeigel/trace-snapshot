@@ -35,12 +35,38 @@ function cmdExtract(argv) {
   const file = positionalArgs(argv)[0];
   if (!file) die('extract needs a transcript path');
   if (!fs.existsSync(file)) die(`no such file: ${file}`);
-  const trace = fromClaudeTranscript(fs.readFileSync(file, 'utf8'), { name: path.basename(file, '.jsonl') });
+  // Capture the identity of the actual transcript read, not merely its path spelling.
+  const sourceFd = fs.openSync(file, 'r');
+  let sourceStat, input;
+  try {
+    sourceStat = fs.fstatSync(sourceFd, { bigint: true });
+    input = fs.readFileSync(sourceFd, 'utf8');
+  } finally {
+    fs.closeSync(sourceFd);
+  }
+  const trace = fromClaudeTranscript(input, { name: path.basename(file, '.jsonl') });
   const out = flag(argv, '-o');
   const text = serialiseTrace(trace);
   if (out) {
     fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
-    fs.writeFileSync(out, text);
+    // Open without truncating. Check the actual output descriptor so direct paths,
+    // symlinks and hard links cannot replace their own source transcript.
+    let outputFd;
+    try {
+      outputFd = fs.openSync(out, fs.constants.O_WRONLY | fs.constants.O_CREAT |
+        (fs.constants.O_NONBLOCK ?? 0));
+      const target = fs.fstatSync(outputFd, { bigint: true });
+      if (target.dev === sourceStat.dev && target.ino === sourceStat.ino) {
+        throw new Error('input transcript and output refer to the same file; nothing was written');
+      }
+      if (!target.isFile()) throw new Error('extract output must be a regular file');
+      fs.ftruncateSync(outputFd, 0);
+      fs.writeFileSync(outputFd, text);
+    } catch (error) {
+      die(`could not write extract output: ${error.message}`);
+    } finally {
+      if (outputFd !== undefined) fs.closeSync(outputFd);
+    }
     process.stdout.write(
       `${trace.steps.length} tool calls in ${new Set(trace.steps.map((s) => s.group)).size} batches, ` +
         `${trace.prose.length} prose blocks, ${trace.malformedLines} unparseable lines -> ${out}\n`,

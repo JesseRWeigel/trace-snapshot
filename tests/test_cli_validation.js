@@ -135,3 +135,26 @@ test('extract refuses to overwrite its transcript through a direct, symbolic or 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('match preserves ordinary JSON keys named __proto__ at either depth', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trace-jsonkeys-'));
+  try {
+    const baseline = join(dir, 'baseline.json');
+    const actual = join(dir, 'actual.json');
+    for (const [expectedArgs, actualArgs] of [
+      ['{"__proto__":{"mode":"read"}}', '{"__proto__":{"mode":"write"}}'],
+      ['{"options":{"__proto__":{"mode":"read"}}}', '{"options":{"__proto__":{"mode":"write"}}}'],
+      ['{"__proto__":"read"}', '{}'],
+    ]) {
+      const save = (file, args) => writeFileSync(file, '{"version":2,"steps":[{"tool":"Check","args":' + args + '}]}');
+      save(baseline, expectedArgs);
+      save(actual, actualArgs);
+      const result = invoke('match', actual, baseline);
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      save(actual, expectedArgs);
+      assert.equal(invoke('match', actual, baseline).status, 0);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

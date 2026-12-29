@@ -158,3 +158,33 @@ test('match preserves ordinary JSON keys named __proto__ at either depth', () =>
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('allowed extra or missing calls do not hide changed batch boundaries', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trace-batch-policy-'));
+  try {
+    const baseline = join(dir, 'baseline.json');
+    const actual = join(dir, 'actual.json');
+    const config = join(dir, 'config.json');
+    const save = (file, calls) => writeFileSync(file, JSON.stringify({
+      version: 2, steps: calls.map(([tool, group]) => ({ tool, group })),
+    }));
+    const sequential = [['Read', 0], ['Write', 1]];
+    const parallel = [['Read', 8], ['Write', 8]];
+    const withExtra = (calls) => [calls[0], ['Status', calls[0][1]], calls[1]];
+    for (const policy of ['extra', 'missing']) {
+      writeFileSync(config, JSON.stringify({ [policy]: 'allow' }));
+      for (const [expected, run] of [[sequential, parallel], [parallel, sequential]]) {
+        save(baseline, policy === 'extra' ? expected : withExtra(expected));
+        save(actual, policy === 'extra' ? withExtra(run) : run);
+        const result = invoke('match', actual, baseline, '--config', config);
+        assert.equal(result.status, 1, policy + ': ' + result.stdout + result.stderr);
+        assert.match(result.stdout, /batch boundary changed before Write/);
+        // The same tolerated difference must still pass if the remaining batches agree.
+        save(actual, policy === 'extra' ? withExtra(expected) : expected);
+        assert.equal(invoke('match', actual, baseline, '--config', config).status, 0);
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

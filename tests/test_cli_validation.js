@@ -188,3 +188,36 @@ test('allowed extra or missing calls do not hide changed batch boundaries', () =
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('strict match finds the compatible retry without changing recorded order', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trace-strict-outcomes-'));
+  try {
+    const baseline = join(dir, 'baseline.json');
+    const actual = join(dir, 'actual.json');
+    const config = join(dir, 'config.json');
+    const save = (file, calls) => writeFileSync(file, JSON.stringify({
+      version: 2, steps: calls.map(([tool, ok]) => ({ tool, args: {}, ok })),
+    }));
+    const expected = [['Probe', true], ['Write', true]];
+    const retried = [['Probe', false], ...expected];
+    save(baseline, expected);
+    save(actual, retried);
+    writeFileSync(config, JSON.stringify({ order: 'strict', outcomes: 'assert', extra: 'allow' }));
+    const pass = invoke('match', actual, baseline, '--config', config);
+    assert.equal(pass.status, 0, pass.stdout + pass.stderr);
+
+    writeFileSync(config, JSON.stringify({ order: 'strict', outcomes: 'assert', extra: 'fail' }));
+    const fail = invoke('match', actual, baseline, '--config', config);
+    assert.equal(fail.status, 1, fail.stdout + fail.stderr);
+    assert.doesNotMatch(fail.stdout, /outcome assertions differ/);
+
+    // A later successful retry cannot be moved before the Write.
+    save(actual, [['Probe', false], ['Write', true], ['Probe', true]]);
+    writeFileSync(config, JSON.stringify({ order: 'strict', outcomes: 'assert', extra: 'allow' }));
+    const reordered = invoke('match', actual, baseline, '--config', config);
+    assert.equal(reordered.status, 1, reordered.stdout + reordered.stderr);
+    assert.match(reordered.stdout, /outcome assertions differ/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -55,7 +55,7 @@ than described.
 
 <!-- generated:begin -->
 
-**159 tests**, **7 fixture pairs** (2 that must be tolerated, 5 that must fail) run against **3 presets** = **21 matrix cells**, all of them re-derived independently by `scripts/check_independent.py`. The fixture traces hold 49 recorded tool calls. **0 normalisers** are on by default and **12** are available and off.
+**161 tests**, **7 fixture pairs** (2 that must be tolerated, 5 that must fail) run against **3 presets** = **21 matrix cells**, all of them re-derived independently by `scripts/check_independent.py`. The fixture traces hold 49 recorded tool calls. **0 normalisers** are on by default and **12** are available and off.
 
 | case | `strict` | `default` | `loose` | should be |
 |---|---|---|---|---|
@@ -166,8 +166,9 @@ Three entry points, all producing the same trace format:
 | an AI SDK result | `fromAiSdkResult(result)`, reads `result.steps[].toolCalls[]`, `input` or `args` |
 | a Claude Code session | `fromClaudeTranscript(text)`, batches recovered from `requestId` |
 
-A tool call that threw is still recorded, with `ok: false`, because losing it would make the
-trace lie about what the agent attempted.
+Live wrapped calls are recorded at invocation in their original batch, even when their results
+arrive out of order or after a step boundary. Pending calls have no `ok` evidence; successful
+calls gain `ok: true` and a call that throws stays recorded with `ok: false`.
 
 ## Outcome and artifact assertions
 

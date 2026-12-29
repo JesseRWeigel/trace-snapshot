@@ -258,3 +258,51 @@ test('AI SDK success snapshot rejects errored or incomplete runs only in outcome
   assert.deepEqual(matchTrace(bad, good, { outcomes: 'assert' }).problems.map((p) => p.kind), ['outcome']);
   assert.deepEqual(matchTrace(incomplete, good, { outcomes: 'assert' }).problems.map((p) => p.kind), ['outcome-unavailable']);
 });
+
+test('live wrapping preserves invocation order and batch across delayed completion', async () => {
+  const rec = createRecorder();
+  let finish;
+  const wrapped = rec.wrapTools({
+    slow: { execute: () => new Promise(resolve => { finish = resolve; }) },
+    fast: { execute: async () => 'done' },
+  });
+  const pending = wrapped.slow.execute({ path: 'slow' });
+  await wrapped.fast.execute({ path: 'fast' });
+  rec.stepBoundary();
+  await wrapped.fast.execute({ path: 'next' });
+  const provisional = rec.trace();
+  assert.deepEqual(provisional.steps.map(s => [s.tool, s.group, s.ok]), [
+    ['slow', 0, undefined], ['fast', 0, true], ['fast', 1, true],
+  ]);
+  finish('late');
+  assert.equal(await pending, 'late');
+  const actual = rec.trace();
+  assert.deepEqual(actual.steps.map(s => [s.tool, s.group, s.ok]), [
+    ['slow', 0, true], ['fast', 0, true], ['fast', 1, true],
+  ]);
+  assert.equal(provisional.steps[0].ok, undefined);
+  const baseline = createRecorder();
+  baseline.record('slow', { path: 'slow' });
+  baseline.record('fast', { path: 'fast' });
+  baseline.stepBoundary();
+  baseline.record('fast', { path: 'next' });
+  assert.equal(matchTrace(actual, baseline.trace(), { preset: 'strict', outcomes: 'assert' }).pass, true);
+});
+
+test('a delayed rejection stays in its invocation batch and retains the original error', async () => {
+  const rec = createRecorder();
+  let rejectCall;
+  const error = new Error('delayed failure');
+  const wrapped = rec.wrapTools({
+    slow: { execute: () => new Promise((_, reject) => { rejectCall = reject; }) },
+  });
+  const pending = wrapped.slow.execute({});
+  const rejected = assert.rejects(pending, thrown => thrown === error);
+  rec.stepBoundary();
+  rec.record('next', {});
+  rejectCall(error);
+  await rejected;
+  assert.deepEqual(rec.trace().steps.map(s => [s.tool, s.group, s.ok]), [
+    ['slow', 0, false], ['next', 1, true],
+  ]);
+});

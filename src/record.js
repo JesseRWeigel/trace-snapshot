@@ -36,10 +36,10 @@ export function createRecorder({ source = 'live', name } = {}) {
     steps.push({
       group,
       tool,
-      args: args ?? {},
+      args: structuredClone(args ?? {}),
       ok,
       ...(evidence.exitCode === undefined ? {} : { exitCode: evidence.exitCode }),
-      ...(evidence.artifacts === undefined ? {} : { artifacts: evidence.artifacts }),
+      ...(evidence.artifacts === undefined ? {} : { artifacts: structuredClone(evidence.artifacts) }),
     });
   };
 
@@ -75,7 +75,7 @@ export function createRecorder({ source = 'live', name } = {}) {
             // Capture invocation order and the current batch before starting the tool.
             // Pending calls have no terminal evidence yet; a late completion must not
             // move an attempted call across a later stepBoundary.
-            const step = { group, tool: toolName, args: args ?? {} };
+            const step = { group, tool: toolName, args: structuredClone(args ?? {}) };
             steps.push(step);
             try {
               const r = await tool.execute(args, ctx);
@@ -91,7 +91,7 @@ export function createRecorder({ source = 'live', name } = {}) {
       return out;
     },
     trace() {
-      return makeTrace({ source, name, steps, prose });
+      return makeTrace({ source, name, steps: structuredClone(steps), prose });
     },
   };
 }

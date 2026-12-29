@@ -87,7 +87,11 @@ export function comparableArgs(step, cfg, normalisers, keepKeys = null) {
     } else {
       v = normaliseValue(step.args[key], normalisers, key);
     }
-    if (v !== DROP) out[key] = v;
+    // JSON property names are data, including "__proto__"; ordinary assignment
+    // would invoke Object.prototype's setter and drop this argument from the key.
+    if (v !== DROP) Object.defineProperty(out, key, {
+      value: v, enumerable: true, configurable: true, writable: true,
+    });
   }
   return out;
 }

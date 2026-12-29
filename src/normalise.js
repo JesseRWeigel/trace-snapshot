@@ -154,7 +154,12 @@ export function normaliseValue(value, normalisers, key = '') {
   if (value && typeof value === 'object') {
     /** @type {Record<string, any>} */
     const out = {};
-    for (const k of Object.keys(value).sort()) out[k] = normaliseValue(value[k], normalisers, k);
+    for (const k of Object.keys(value).sort()) {
+      Object.defineProperty(out, k, {
+        value: normaliseValue(value[k], normalisers, k),
+        enumerable: true, configurable: true, writable: true,
+      });
+    }
     return out;
   }
   let out = value;

@@ -306,3 +306,31 @@ test('a delayed rejection stays in its invocation batch and retains the original
     ['slow', 0, false], ['next', 1, true],
   ]);
 });
+
+test('live recorder snapshots arguments before a tool or caller mutates them', async () => {
+  const rec = createRecorder();
+  const args = { payload: { labels: ['original'] } };
+  const w = rec.wrapTools({
+    mutate: { execute: async (input) => {
+      input.payload.labels.push('tool');
+      return 'untouched result';
+    } },
+  });
+  assert.equal(await w.mutate.execute(args), 'untouched result');
+  args.payload.labels.push('caller');
+  assert.deepEqual(rec.trace().steps[0].args, { payload: { labels: ['original'] } });
+});
+
+test('direct recording and returned snapshots are detached from mutable evidence', () => {
+  const rec = createRecorder();
+  const args = { path: 'original' };
+  const evidence = { artifacts: [{ path: 'report.md', exists: true }] };
+  rec.record('write', args, true, evidence);
+  args.path = 'changed';
+  evidence.artifacts[0].exists = false;
+  const snapshot = rec.trace();
+  assert.equal(snapshot.steps[0].args.path, 'original');
+  assert.equal(snapshot.steps[0].artifacts[0].exists, true);
+  snapshot.steps[0].args.path = 'snapshot changed';
+  assert.equal(rec.trace().steps[0].args.path, 'original');
+});

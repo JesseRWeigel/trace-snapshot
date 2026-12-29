@@ -84,7 +84,7 @@ test('order-free pairing finds compatible actual evidence for expected subsets',
   assert.equal(matchTrace(actual, expected, { outcomes: 'assert' }).pass, true);
 });
 
-for (const order of ['groups', 'any']) {
+for (const order of ['strict', 'groups', 'any']) {
   test(`${order} outcome pairing can leave an incompatible duplicate as an allowed extra`, () => {
     const expected = makeTrace({ steps: [
       { group: 0, tool: 'Bash', args: { command: 'probe' }, ok: true, exitCode: 1 },
@@ -301,4 +301,27 @@ test('valid SHA-256 evidence is normalised to lowercase before comparison', () =
     artifacts: [{ path: 'x', exists: true, sha256: 'ABCDEF'.repeat(10) + 'ABCD' }],
   });
   assert.equal(trace.steps[0].artifacts[0].sha256, 'abcdef'.repeat(10) + 'abcd');
+});
+
+test('strict outcome alignment cannot reorder duplicate calls independently of their positions', () => {
+  const call = (exitCode) => ({ tool: 'Bash', args: { command: 'probe' }, ok: true, exitCode });
+  const expected = makeTrace({ steps: [call(0), call(1)] });
+  const actual = makeTrace({ steps: [call(1), call(0)] });
+  const result = matchTrace(actual, expected, {
+    outcomes: 'assert', order: 'strict', extra: 'allow', missing: 'allow',
+  });
+  assert.equal(result.pass, false);
+  assert.equal(result.summary.equal, 2);
+  assert.deepEqual(result.problems.map((p) => p.kind), ['exit-code', 'exit-code']);
+});
+
+test('strict outcome alignment keeps maximum structural overlap before considering evidence', () => {
+  const call = (tool, ok) => ({ tool, args: {}, ok });
+  const expected = makeTrace({ steps: [call('A', true), call('B', true), call('C', true)] });
+  const actual = makeTrace({ steps: [call('C', true), call('A', false), call('B', false)] });
+  const result = matchTrace(actual, expected, { outcomes: 'assert', order: 'strict' });
+  assert.equal(result.pass, false);
+  assert.equal(result.summary.equal, 2);
+  assert.equal(result.summary.outcomeProblems, 2);
+  assert.equal(result.summary.moved, 1);
 });

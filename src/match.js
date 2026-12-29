@@ -127,25 +127,35 @@ function slotSequence(trace, cfg, normalisers, keepKeysByTool) {
   return out;
 }
 
-/** Classic LCS alignment over the key strings. */
-function align(expected, actual) {
+/** Align structural keys. Strict outcome assertions break LCS ties by choosing
+ * compatible recorded evidence without moving calls out of their recorded order.
+ * Structural overlap always dominates: missing calls cannot hide bad evidence.
+ */
+function align(expected, actual, compatible = null) {
   const n = expected.length;
   const m = actual.length;
-  const dp = new Uint32Array((n + 1) * (m + 1));
+  const scale = compatible ? Math.min(n, m) + 1 : 1;
+  // Use the ordinary 32-bit LCS table when the weighted score also fits.
+  const maxScore = Math.min(n, m) * (scale + (compatible ? 1 : 0));
+  const ScoreArray = maxScore <= 0xffffffff ? Uint32Array : Float64Array;
+  const dp = new ScoreArray((n + 1) * (m + 1));
   const at = (i, j) => i * (m + 1) + j;
+  const equal = (i, j) =>
+    (expected[i].alignKey ?? expected[i].key) === (actual[j].alignKey ?? actual[j].key);
+  const pairedScore = (i, j) => dp[at(i + 1, j + 1)] + scale +
+    (compatible && compatible(expected[i], actual[j]) ? 1 : 0);
   for (let i = n - 1; i >= 0; i--) {
     for (let j = m - 1; j >= 0; j--) {
-      dp[at(i, j)] =
-        (expected[i].alignKey ?? expected[i].key) === (actual[j].alignKey ?? actual[j].key)
-          ? dp[at(i + 1, j + 1)] + 1
-          : Math.max(dp[at(i + 1, j)], dp[at(i, j + 1)]);
+      const skip = Math.max(dp[at(i + 1, j)], dp[at(i, j + 1)]);
+      const pair = equal(i, j) ? pairedScore(i, j) : 0;
+      dp[at(i, j)] = Math.max(skip, pair);
     }
   }
   const ops = [];
   let i = 0;
   let j = 0;
   while (i < n && j < m) {
-    if ((expected[i].alignKey ?? expected[i].key) === (actual[j].alignKey ?? actual[j].key)) {
+    if (equal(i, j) && pairedScore(i, j) === dp[at(i, j)]) {
       ops.push({ op: 'equal', e: expected[i], a: actual[j] });
       i++;
       j++;
@@ -475,7 +485,10 @@ export function matchTrace(actual, expected, configInput = {}) {
   if (cfg.outcomes === 'assert') {
     pairEquivalentOutcomes(es, as, cfg, expected.version, actual.version);
   }
-  let ops = align(es, as);
+  const strictCompatibility = cfg.order === 'strict' && cfg.outcomes === 'assert'
+    ? (e, a) => compareOutcome(e, a, expected.version, actual.version).length === 0
+    : null;
+  let ops = align(es, as, strictCompatibility);
 
   // A delete immediately followed by an insert of the same tool is an argument change, not a
   // pair of unrelated structural edits. Reporting it as a change is the difference between

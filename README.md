@@ -55,7 +55,7 @@ than described.
 
 <!-- generated:begin -->
 
-**165 tests**, **7 fixture pairs** (2 that must be tolerated, 5 that must fail) run against **3 presets** = **21 matrix cells**, all of them re-derived independently by `scripts/check_independent.py`. The fixture traces hold 49 recorded tool calls. **0 normalisers** are on by default and **12** are available and off.
+**170 tests**, **7 fixture pairs** (2 that must be tolerated, 5 that must fail) run against **3 presets** = **21 matrix cells**, all of them re-derived independently by `scripts/check_independent.py`. The fixture traces hold 49 recorded tool calls. **0 normalisers** are on by default and **12** are available and off.
 
 | case | `strict` | `default` | `loose` | should be |
 |---|---|---|---|---|
@@ -199,6 +199,11 @@ exactly, including an intentional non-zero exit paired with `ok: false`. Expecte
 matched by path. Their `exists` value is compared exactly, so `exists: false` records an assertion
 that a path is absent. A snapshot hash requires a recorded hash on the actual trace and the two
 SHA-256 values must match. Hex digits may use either case when recorded and are stored lowercase.
+
+When extra or missing calls are permitted, structurally equivalent ordered alignments prefer
+compatible outcomes. A successful retry can match its snapshot while an earlier failed attempt
+is reported as an allowed extra. This never reduces the number of structurally matched calls,
+or lets calls move across strict order or batch boundaries.
 
 Artifact entries are recorded evidence. The matcher does not read the filesystem. Recorders and
 adapters must supply the path, existence value and optional hash from the tool result they observed.

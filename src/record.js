@@ -72,14 +72,17 @@ export function createRecorder({ source = 'live', name } = {}) {
         out[toolName] = {
           ...tool,
           execute: async (args, ctx) => {
+            // Capture invocation order and the current batch before starting the tool.
+            // Pending calls have no terminal evidence yet; a late completion must not
+            // move an attempted call across a later stepBoundary.
+            const step = { group, tool: toolName, args: args ?? {} };
+            steps.push(step);
             try {
               const r = await tool.execute(args, ctx);
-              record(toolName, args, true);
+              step.ok = true;
               return r;
             } catch (e) {
-              // A failed call is still a call, and losing it would make the trace lie about
-              // what the agent attempted. Record it, then rethrow untouched.
-              record(toolName, args, false);
+              step.ok = false;
               throw e;
             }
           },

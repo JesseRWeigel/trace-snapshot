@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, linkSync, symlinkSync, lstatSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -99,6 +99,38 @@ test('match refuses malformed config files rather than returning a passing verdi
     const result = invoke('match', actual, baseline, '--config', config);
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stdout, /outcome assertions differ/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('extract refuses to overwrite its transcript through a direct, symbolic or hard-linked path', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trace-extract-'));
+  try {
+    const source = join(dir, 'source.jsonl');
+    const original = JSON.stringify({ type: 'assistant', message: { content: [
+      { type: 'tool_use', id: 'call-1', name: 'Read', input: { file_path: 'sample.txt' } },
+    ] } }) + '\n';
+    writeFileSync(source, original);
+    const symbolic = join(dir, 'symbolic.json');
+    const hard = join(dir, 'hard.json');
+    symlinkSync(source, symbolic);
+    linkSync(source, hard);
+    for (const output of [source, symbolic, hard]) {
+      writeFileSync(source, original);
+      const result = invoke('extract', source, '-o', output);
+      assert.equal(result.status, 2, result.stdout + result.stderr);
+      assert.match(result.stderr, /same file/);
+      assert.equal(readFileSync(source, 'utf8'), original);
+    }
+    const target = join(dir, 'trace.json');
+    writeFileSync(target, 'old output');
+    const alias = join(dir, 'output.json');
+    symlinkSync(target, alias);
+    assert.equal(invoke('extract', source, '-o', alias).status, 0);
+    assert.equal(JSON.parse(readFileSync(target, 'utf8')).steps[0].tool, 'Read');
+    assert.equal(lstatSync(alias).isSymbolicLink(), true);
+    assert.equal(readFileSync(source, 'utf8'), original);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

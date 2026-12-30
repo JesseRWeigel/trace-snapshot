@@ -30,6 +30,23 @@ export class TraceError extends Error {}
  * @property {number} [malformedLines] unparseable transcript records, if known
  */
 
+// JSON.stringify converts non-finite numbers to null. Reject them before
+// normalisation, comparison or snapshot persistence can lose that distinction.
+function assertFiniteArgs(args, label) {
+  const seen = new WeakSet();
+  const pending = [args];
+  while (pending.length) {
+    const value = pending.pop();
+    if (typeof value === 'number' && !Number.isFinite(value)) {
+      throw new TraceError(`${label} has a non-finite number in args`);
+    }
+    if (value !== null && typeof value === 'object' && !seen.has(value)) {
+      seen.add(value);
+      for (const child of Object.values(value)) pending.push(child);
+    }
+  }
+}
+
 /** Build a trace from loose input, validating as we go. */
 export function makeTrace({ version = TRACE_VERSION, source = 'unknown', name, steps = [], prose = [], malformedLines } = {}) {
   if (version !== LEGACY_TRACE_VERSION && version !== TRACE_VERSION) {
@@ -54,6 +71,7 @@ export function makeTrace({ version = TRACE_VERSION, source = 'unknown', name, s
     if (s.args !== undefined && (typeof s.args !== 'object' || s.args === null || Array.isArray(s.args))) {
       throw new TraceError(`step ${i} (${s.tool}) has non-object args`);
     }
+    assertFiniteArgs(s.args, `step ${i} (${s.tool})`);
     if (s.ok !== undefined && typeof s.ok !== 'boolean') {
       throw new TraceError(`step ${i} (${s.tool}) has non-boolean ok`);
     }
@@ -136,6 +154,9 @@ export function parseTrace(text, where = '<input>') {
 
 /** Deterministic JSON with sorted keys, so a trace file diffs cleanly in review. */
 export function canonicalJson(value) {
+  if (typeof value === 'number' && !Number.isFinite(value)) {
+    throw new TraceError('cannot canonicalise a non-finite number');
+  }
   if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null';
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
   const keys = Object.keys(value).sort();

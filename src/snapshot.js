@@ -30,6 +30,7 @@ export function readSnapshot(dir, name) {
 }
 
 export function writeSnapshot(dir, name, trace) {
+  if (trace.malformedLines > 0) throw new Error('cannot write a snapshot from an incomplete transcript');
   const file = snapshotPath(dir, name);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, serialiseTrace(trace));

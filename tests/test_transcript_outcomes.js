@@ -125,3 +125,60 @@ test('CLI extract and match can gate successful, failed and interrupted transcri
   assert.equal(pending.status, 1);
   assert.match(pending.stdout, /actual completion status is unavailable/);
 });
+
+test('incomplete extraction cannot become a passing trace after serialization or snapshot updates', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'trace-incomplete-'));
+  t.after(() => fs.rmSync(dir, { force: true, recursive: true }));
+  const cli = (...args) => spawnSync(process.execPath, [path.join(ROOT, 'src', 'cli.js'), ...args], { encoding: 'utf8', cwd: ROOT });
+  const complete = calls('r', [use('a', 'Read')]) + results([result('a')]);
+  const incomplete = complete + '{"type":"assistant",';
+  fs.writeFileSync(path.join(dir, 'incomplete.jsonl'), incomplete);
+  fs.writeFileSync(path.join(dir, 'complete.jsonl'), complete);
+  const a = path.join(dir, 'incomplete.json'), b = path.join(dir, 'complete.json');
+  for (const [file, out] of [['incomplete', a], ['complete', b]]) {
+    assert.equal(cli('extract', path.join(dir, file + '.jsonl'), '-o', out).status, 0);
+  }
+  const parsed = parseTrace(fs.readFileSync(a, 'utf8'));
+  assert.equal(parsed.malformedLines, 1);
+  const stdout = cli('extract', path.join(dir, 'incomplete.jsonl'));
+  assert.equal(parseTrace(stdout.stdout).malformedLines, 1);
+  const clean = parseTrace(fs.readFileSync(b, 'utf8'));
+  assert.deepEqual(parsed.steps, clean.steps);
+  for (const preset of ['strict', 'default', 'loose']) {
+    assert.equal(matchTrace(parsed, clean, { preset }).pass, false);
+    assert.equal(matchTrace(clean, parsed, { preset }).pass, false);
+    assert.equal(matchTrace(clean, clean, { preset }).pass, true);
+  }
+  for (const [actual, expected] of [[a,b],[b,a],[a,a]]) {
+    const checked = cli('match', actual, expected, '--preset', 'loose');
+    assert.equal(checked.status, 1, checked.stdout + checked.stderr);
+    assert.match(checked.stdout, /unparseable line/);
+  }
+});
+
+test('matcher refuses both new and updated incomplete snapshots', async (t) => {
+  const { toMatchAgentTrace } = await import('../src/matcher.js');
+  const { snapshotPath, writeSnapshot } = await import('../src/snapshot.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'trace-incomplete-matcher-'));
+  t.after(() => fs.rmSync(dir, { force: true, recursive: true }));
+  const good = fromClaudeTranscript(calls('r', [use('a')]));
+  const bad = fromClaudeTranscript(calls('r', [use('a')]) + '{');
+  assert.equal(toMatchAgentTrace(bad, 'new', {dir, env:{UPDATE_TRACE_SNAPSHOTS:'1'}}).pass, false);
+  assert.equal(fs.existsSync(snapshotPath(dir, 'new')), false);
+  assert.equal(toMatchAgentTrace(good, 'existing', {dir, env:{}}).pass, true);
+  const before = fs.readFileSync(snapshotPath(dir, 'existing'));
+  assert.equal(toMatchAgentTrace(bad, 'existing', {dir, env:{UPDATE_TRACE_SNAPSHOTS:'1'}}).pass, false);
+  assert.deepEqual(fs.readFileSync(snapshotPath(dir, 'existing')), before);
+  assert.throws(() => writeSnapshot(dir, 'existing', bad), /incomplete transcript/);
+  assert.deepEqual(fs.readFileSync(snapshotPath(dir, 'existing')), before);
+});
+
+test('malformed count validation and clean legacy trace serialization', () => {
+  for (const count of [-1, 1.5, '1', null, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => parseTrace(JSON.stringify({ steps: [], malformedLines: count })), /malformedLines/);
+  }
+  const legacy = parseTrace('{"version":1,"steps":[]}');
+  assert.equal(legacy.malformedLines, undefined);
+  assert.doesNotMatch(serialiseTrace(legacy), /malformedLines/);
+  assert.equal(matchTrace(legacy, legacy).pass, true);
+});

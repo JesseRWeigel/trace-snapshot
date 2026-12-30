@@ -603,6 +603,15 @@ export function matchTrace(actual, expected, configInput = {}) {
     }
   }
 
+  // A malformed transcript may have omitted an entire tool call or result.
+  // Even an identical-looking recovered prefix is not a complete assertion.
+  for (const [side, trace] of [['snapshot', expected], ['run', actual]]) {
+    if (trace.malformedLines > 0) problems.unshift({
+      kind: 'trace-incomplete',
+      message: `${side} contains ${trace.malformedLines} unparseable line(s); re-extract a complete transcript`,
+    });
+  }
+
   const summary = {
     equal: ops.filter((o) => o.op === 'equal').length,
     changed: ops.filter((o) => o.op === 'change').length,

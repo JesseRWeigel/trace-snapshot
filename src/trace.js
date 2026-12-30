@@ -27,14 +27,18 @@ export class TraceError extends Error {}
  * @property {string} [name]
  * @property {Step[]} steps
  * @property {string[]} prose   assistant text, recorded and never matched
+ * @property {number} [malformedLines] unparseable transcript records, if known
  */
 
 /** Build a trace from loose input, validating as we go. */
-export function makeTrace({ version = TRACE_VERSION, source = 'unknown', name, steps = [], prose = [] } = {}) {
+export function makeTrace({ version = TRACE_VERSION, source = 'unknown', name, steps = [], prose = [], malformedLines } = {}) {
   if (version !== LEGACY_TRACE_VERSION && version !== TRACE_VERSION) {
     throw new TraceError(`trace version ${version}, this build understands ${LEGACY_TRACE_VERSION} and ${TRACE_VERSION}`);
   }
   if (!Array.isArray(steps)) throw new TraceError('steps must be an array');
+  if (malformedLines !== undefined && (!Number.isSafeInteger(malformedLines) || malformedLines < 0)) {
+    throw new TraceError('malformedLines must be a non-negative safe integer');
+  }
   // Missing batch IDs imply separate calls, never membership in any explicitly
   // recorded batch (including IDs used later in the same trace).
   const explicitGroups = new Set(steps.filter(s => Number.isInteger(s?.group)).map(s => s.group));
@@ -106,6 +110,7 @@ export function makeTrace({ version = TRACE_VERSION, source = 'unknown', name, s
     ...(name ? { name } : {}),
     steps: out,
     prose: prose.map(String),
+    ...(malformedLines === undefined ? {} : { malformedLines }),
   };
 }
 
@@ -144,6 +149,7 @@ export function serialiseTrace(trace) {
   lines.push(`  "version": ${trace.version},`);
   lines.push(`  "source": ${JSON.stringify(trace.source)},`);
   if (trace.name) lines.push(`  "name": ${JSON.stringify(trace.name)},`);
+  if (trace.malformedLines > 0) lines.push(`  "malformedLines": ${trace.malformedLines},`);
   lines.push('  "steps": [');
   lines.push(
     trace.steps

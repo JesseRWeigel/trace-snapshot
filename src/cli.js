@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseTrace, serialiseTrace, makeTrace } from './trace.js';
+import { parseTrace, serialiseTrace, makeTrace, TraceError } from './trace.js';
 import { fromClaudeTranscript } from './record.js';
 import { matchTrace } from './match.js';
 import { renderDiff } from './diff.js';
@@ -382,7 +382,12 @@ export function main(argv) {
   }
   const fn = COMMANDS[cmd];
   if (!fn) die(`unknown command ${cmd}; try --help`);
-  return fn(rest);
+  try {
+    return fn(rest);
+  } catch (error) {
+    if (error instanceof TraceError) die(error.message);
+    throw error;
+  }
 }
 
 if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {

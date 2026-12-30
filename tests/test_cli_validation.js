@@ -221,3 +221,37 @@ test('strict match finds the compatible retry without changing recorded order', 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('non-finite tool arguments cannot silently become null or alter an extracted trace', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trace-number-'));
+  try {
+    const baseline = join(dir, 'baseline.json');
+    const actual = join(dir, 'actual.json');
+    const transcript = join(dir, 'input.jsonl');
+    const output = join(dir, 'output.json');
+    const trace = (value) => '{"steps":[{"tool":"Check","args":{"limits":[{"value":' + value + '}]}}]}';
+    writeFileSync(baseline, trace('null'));
+    for (const invalid of ['1e400', '-1e400']) {
+      writeFileSync(actual, trace(invalid));
+      for (const [runFile, baseFile] of [[actual, baseline], [baseline, actual]]) {
+        const result = invoke('match', runFile, baseFile, '--preset', 'strict');
+        assert.equal(result.status, 2, result.stdout + result.stderr);
+        assert.match(result.stderr, /non-finite number/);
+        assert.equal(result.stdout, '');
+      }
+      writeFileSync(transcript, '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Check","input":{"value":' + invalid + '}}]}}\n');
+      writeFileSync(output, 'prior snapshot');
+      const result = invoke('extract', transcript, '-o', output);
+      assert.equal(result.status, 2, result.stdout + result.stderr);
+      assert.match(result.stderr, /non-finite number/);
+      assert.equal(readFileSync(output, 'utf8'), 'prior snapshot');
+    }
+    writeFileSync(actual, trace('null'));
+    assert.equal(invoke('match', actual, baseline, '--preset', 'strict').status, 0);
+    writeFileSync(baseline, trace('1e308'));
+    writeFileSync(actual, trace('1e308'));
+    assert.equal(invoke('match', actual, baseline, '--preset', 'strict').status, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

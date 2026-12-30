@@ -18,6 +18,7 @@
 
 import path from 'node:path';
 import { makeTrace } from './trace.js';
+import { resolveConfig } from './presets.js';
 import { matchTrace } from './match.js';
 import { renderDiff } from './diff.js';
 import { readSnapshot, writeSnapshot, shouldUpdate, UPDATE_ENV } from './snapshot.js';
@@ -42,6 +43,10 @@ export function toMatchAgentTrace(received, nameOrOptions, maybeOptions) {
     };
   }
 
+  // Storage controls are not comparison options. Validate the comparison
+  // before any first-run or update write can bless an invalid configuration.
+  const { name: _name, dir: _dir, env: _env, ...comparison } = options;
+  const config = resolveConfig(comparison);
   const actual = asTrace(received);
   if (actual.malformedLines > 0) {
     return {
@@ -75,7 +80,7 @@ export function toMatchAgentTrace(received, nameOrOptions, maybeOptions) {
     };
   }
 
-  const result = matchTrace(actual, snap.trace, options);
+  const result = matchTrace(actual, snap.trace, config);
 
   if (!result.pass && shouldUpdate(env)) {
     writeSnapshot(dir, name, { ...actual, name });

@@ -129,7 +129,7 @@ export function resolveNormalisers(names) {
   if (!Array.isArray(names)) throw new UnknownNormaliserError('normalisers must be an array');
   return names.map((n) => {
     const norm = NORMALISERS[n];
-    if (!norm) {
+    if (typeof n !== 'string' || !Object.hasOwn(NORMALISERS, n)) {
       throw new UnknownNormaliserError(
         `unknown normaliser ${JSON.stringify(n)}; known: ${Object.keys(NORMALISERS).join(', ')}`,
       );

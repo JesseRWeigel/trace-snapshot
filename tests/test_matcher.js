@@ -155,3 +155,21 @@ test('a value that is not a trace is rejected with a type error, not a silent pa
 test('a path-traversing snapshot name is refused', () => {
   assert.throws(() => expectShim(T([R(0, 'a')])).toMatchAgentTrace('../escape', { dir: tmpdir() }), /must be/);
 });
+
+test('invalid comparison options never create or update a snapshot', () => {
+  const dir = tmpdir();
+  const run = T([R(0, 'b.ts')]);
+  const invalid = [
+    [{ outcome: 'assert' }, /unknown config field "outcome"/],
+    [{ normalisers: ['toString'] }, /unknown normaliser/],
+    [{ argRules: [{ toolName: 'Read', key: 'file_path', policy: 'ignore' }] }, /unknown argRule field "toolName"/],
+  ];
+  writeSnapshot(dir, 'existing', T([R(0, 'a.ts')]));
+  const before = fs.readFileSync(snapshotPath(dir, 'existing'), 'utf8');
+  for (const [options, error] of invalid) {
+    assert.throws(() => expectShim(run).toMatchAgentTrace('fresh', {dir, env: {}, ...options}), error);
+    assert.equal(fs.existsSync(snapshotPath(dir, 'fresh')), false);
+    assert.throws(() => expectShim(run).toMatchAgentTrace('existing', {dir, env: {UPDATE_TRACE_SNAPSHOTS:'1'}, ...options}), error);
+    assert.equal(fs.readFileSync(snapshotPath(dir, 'existing'), 'utf8'), before);
+  }
+});

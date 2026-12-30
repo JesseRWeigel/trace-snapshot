@@ -6,7 +6,7 @@
 // project argues for. The fixture matrix in scripts/verify.sh exercises all three, so both
 // failure modes are demonstrated rather than asserted.
 
-import { DEFAULT_NORMALISERS } from './normalise.js';
+import { DEFAULT_NORMALISERS, resolveNormalisers } from './normalise.js';
 
 /**
  * @typedef {object} MatchConfig
@@ -83,13 +83,21 @@ export class ConfigError extends Error {}
 
 /** Merge a partial config over a preset, validating every field. */
 export function resolveConfig(input = {}) {
-  const base = PRESETS[input.preset ?? 'default'];
-  if (!base) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new ConfigError('config must be an object');
+  }
+  for (const key of Object.keys(input)) {
+    if (key !== 'preset' && !Object.hasOwn(PRESETS.default, key)) {
+      throw new ConfigError(`unknown config field ${JSON.stringify(key)}`);
+    }
+  }
+  const preset = input.preset ?? 'default';
+  if (typeof preset !== 'string' || !Object.hasOwn(PRESETS, preset)) {
     throw new ConfigError(
       `unknown preset ${JSON.stringify(input.preset)}; known: ${PRESET_NAMES.join(', ')}`,
     );
   }
-  const cfg = { ...base, ...input };
+  const cfg = { ...PRESETS[preset], ...input };
   delete cfg.preset;
 
   const oneOf = (field, allowed) => {
@@ -106,12 +114,29 @@ export function resolveConfig(input = {}) {
   oneOf('outcomes', ['ignore', 'assert']);
   if (typeof cfg.allowExtraKeys !== 'boolean') throw new ConfigError('config.allowExtraKeys must be boolean');
   if (!Array.isArray(cfg.normalisers)) throw new ConfigError('config.normalisers must be an array');
+  resolveNormalisers(cfg.normalisers);
   if (!Array.isArray(cfg.argRules)) throw new ConfigError('config.argRules must be an array');
   for (const r of cfg.argRules) {
-    if (!r || typeof r.key !== 'string') throw new ConfigError('every argRule needs a string key');
+    if (!r || typeof r !== 'object' || Array.isArray(r) || typeof r.key !== 'string') {
+      throw new ConfigError('every argRule needs a string key');
+    }
+    for (const key of Object.keys(r)) {
+      if (!['tool', 'key', 'policy', 'pattern', 'values', 'type'].includes(key)) {
+        throw new ConfigError(`unknown argRule field ${JSON.stringify(key)}`);
+      }
+    }
+    if (r.tool !== undefined && typeof r.tool !== 'string') throw new ConfigError('argRule.tool must be a string');
+    if (r.key.length > 1 && r.key.startsWith('/') && r.key.endsWith('/')) {
+      validateRegex(r.key.slice(1, -1));
+    }
     oneOfRule(r);
   }
   return cfg;
+}
+
+function validateRegex(pattern) {
+  try { new RegExp(pattern); }
+  catch { throw new ConfigError(`invalid argRule regex ${JSON.stringify(pattern)}`); }
 }
 
 function oneOfRule(r) {
@@ -122,10 +147,11 @@ function oneOfRule(r) {
   if (r.policy === 'regex' && typeof r.pattern !== 'string') {
     throw new ConfigError('argRule with policy regex needs a pattern');
   }
+  if (r.policy === 'regex') validateRegex(r.pattern);
   if (r.policy === 'oneOf' && !Array.isArray(r.values)) {
     throw new ConfigError('argRule with policy oneOf needs values');
   }
-  if (r.policy === 'type' && typeof r.type !== 'string') {
-    throw new ConfigError('argRule with policy type needs a type');
+  if (r.policy === 'type' && !['string', 'number', 'boolean', 'object', 'array', 'null'].includes(r.type)) {
+    throw new ConfigError('argRule.type must be string|number|boolean|object|array|null');
   }
 }

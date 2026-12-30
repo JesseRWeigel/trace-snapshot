@@ -278,3 +278,18 @@ test('groups compares relative batch boundaries, not recorder-local labels', () 
   const actual = T([R(17, 'b'), R(17, 'a'), W(20, 'out')]);
   assert.equal(matchTrace(actual, expected).pass, true);
 });
+
+test('library match rejects misspelled or inherited configuration instead of silently weakening assertions', () => {
+  const expected = T([{tool:'Check', args:{path:'wanted'}, ok:true}]);
+  const actual = T([{tool:'Check', args:{path:'unwanted'}, ok:false}]);
+  for (const [options, diagnostic] of [
+    [{ outcome:'assert' }, /unknown config field "outcome"/],
+    [{ preset:'constructor' }, /unknown preset/],
+    [{ argRules:[{ toolName:'Check',key:'path',policy:'ignore' }] }, /unknown argRule field "toolName"/],
+    [{ normalisers:['toString'] }, /unknown normaliser/],
+    [{ argRules:[{ key:'path',policy:'type',type:'strng' }] }, /argRule.type/],
+    [{ argRules:[{ key:'path',policy:'regex',pattern:'[' }] }, /invalid argRule regex/],
+  ]) {
+    assert.throws(() => matchTrace(actual, expected, options), diagnostic);
+  }
+});

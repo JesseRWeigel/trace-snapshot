@@ -43,6 +43,12 @@ export function toMatchAgentTrace(received, nameOrOptions, maybeOptions) {
   }
 
   const actual = asTrace(received);
+  if (actual.malformedLines > 0) {
+    return {
+      pass: false,
+      message: () => `run contains ${actual.malformedLines} unparseable line(s); refusing to match or write an incomplete snapshot`,
+    };
+  }
   const dir =
     options.dir ??
     (this?.testPath ? path.dirname(this.testPath) : process.cwd());

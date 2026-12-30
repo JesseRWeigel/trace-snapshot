@@ -115,6 +115,8 @@ export function renderDiff(result, opts = {}) {
   if (skipped) lines.push(c.dim(`  … ${skipped} matching call${skipped === 1 ? '' : 's'}`));
 
   lines.push('');
-  lines.push(c.dim('  prose was not compared. Set UPDATE_TRACE_SNAPSHOTS=1 to accept this run.'));
+  lines.push(c.dim(problems.some((p) => p.kind === 'trace-incomplete')
+    ? '  prose was not compared. Obtain a complete transcript before accepting a snapshot.'
+    : '  prose was not compared. Set UPDATE_TRACE_SNAPSHOTS=1 to accept this run.'));
   return lines.join('\n');
 }

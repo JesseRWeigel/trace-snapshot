@@ -191,13 +191,18 @@ export function serialiseTrace(trace) {
   return lines.join('\n') + '\n';
 }
 
-/** Group the steps into parallel batches, preserving first-seen group order. */
+/** Group consecutive calls into parallel batches, preserving recorded order. */
 export function groupsOf(trace) {
-  /** @type {Map<number, Step[]>} */
-  const m = new Map();
+  /** @type {Step[][]} */
+  const groups = [];
   for (const s of trace.steps) {
-    if (!m.has(s.group)) m.set(s.group, []);
-    m.get(s.group).push(s);
+    const previous = groups.at(-1);
+    // A reused ID must not pull a call backwards across another batch.
+    if (previous && previous[0].group === s.group) {
+      previous.push(s);
+    } else {
+      groups.push([s]);
+    }
   }
-  return [...m.values()];
+  return groups;
 }

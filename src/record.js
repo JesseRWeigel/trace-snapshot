@@ -208,14 +208,30 @@ export function fromClaudeTranscript(text, { name, includeSidechains = false } =
     if (!Array.isArray(content)) {
       // A syntactically valid assistant record can still be damaged. Do not
       // certify the remaining calls as a complete run if its content vanished.
-      if (rec.type === 'assistant') malformed++;
+      // Ordinary user prompts may be strings, but a damaged user envelope
+      // can hide a tool result and leave an earlier completion falsely intact.
+      if (rec.type === 'assistant' ||
+          (rec.type === 'user' && (typeof content !== 'string' ||
+            (rec.message.role !== undefined && rec.message.role !== 'user')))) malformed++;
       continue;
     }
     const callIds = callsByScope[rec.isSidechain ? 1 : 0];
-    if (rec.type === 'user' && (rec.message.role === undefined || rec.message.role === 'user')) {
+    if (rec.type === 'user') {
+      if (rec.message.role !== undefined && rec.message.role !== 'user') {
+        malformed++;
+        continue;
+      }
+      let damaged = false;
       for (const block of content) {
-        if (!isRecord(block) || block.type !== 'tool_result' ||
-            typeof block.tool_use_id !== 'string' || !block.tool_use_id.trim()) continue;
+        if (!isRecord(block) || typeof block.type !== 'string') {
+          damaged = true;
+          continue;
+        }
+        if (block.type !== 'tool_result') continue;
+        if (typeof block.tool_use_id !== 'string' || !block.tool_use_id.trim()) {
+          damaged = true;
+          continue;
+        }
         const id = block.tool_use_id;
         const call = callIds.get(id);
         // A result without a prior call must not attach to a later one.
@@ -240,6 +256,7 @@ export function fromClaudeTranscript(text, { name, includeSidechains = false } =
           call.terminal = true;
         }
       }
+      if (damaged) malformed++;
       continue;
     }
     if (rec.type !== 'assistant') continue;

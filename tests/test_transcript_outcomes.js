@@ -204,3 +204,34 @@ test('structured malformed assistant records cannot silently become passing trac
   }
   assert.equal(cli('match', path.join(dir, 'bad.json'), path.join(dir, 'good.json')).status, 1);
 });
+
+test('damaged tool-result records cannot certify a previously successful extraction', (t) => {
+  const good = calls('r', [use('a')]) + results([result('a')]);
+  const cases = [
+    JSON.stringify({type:'user', message:{role:'user', content:{type:'tool_result',tool_use_id:'a',is_error:true}}}) + '\n',
+    JSON.stringify({type:'user', message:{role:'assistant', content:[result('a',{is_error:true})]}}) + '\n',
+    results([result('', {is_error:true})]),
+    results([null, {type:'text',text:'ordinary text'}]),
+  ];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'trace-result-damage-'));
+  t.after(() => fs.rmSync(dir, {force:true, recursive:true}));
+  const cli = (...args) => spawnSync(process.execPath,[path.join(ROOT,'src','cli.js'), ...args],{encoding:'utf8'});
+  const extract = (name,data) => {
+    const inPath = path.join(dir,name+'.jsonl'), outPath = path.join(dir,name+'.json');
+    fs.writeFileSync(inPath,data);
+    assert.equal(cli('extract',inPath,'-o',outPath).status,0);
+    return outPath;
+  };
+  const baseline = extract('good',good);
+  const config = path.join(dir,'config.json');
+  fs.writeFileSync(config,JSON.stringify({outcomes:'assert'}));
+  for (const [i,damage] of cases.entries()) {
+    const bad = extract('damaged-'+i,good+damage);
+    assert.equal(cli('match',bad,baseline,'--config',config).status,1, 'case '+i+' falsely passed');
+    assert.equal(parseTrace(fs.readFileSync(bad,'utf8')).malformedLines,1);
+  }
+  const text = message('user','ordinary user prompt') + results([{type:'text',text:'ordinary prompt'}]);
+  assert.equal(fromClaudeTranscript(good+text).malformedLines,0);
+  const matching = extract('valid',good+text);
+  assert.equal(cli('match',matching,baseline,'--config',config).status,0);
+});

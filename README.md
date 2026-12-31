@@ -55,7 +55,7 @@ than described.
 
 <!-- generated:begin -->
 
-**181 tests**, **7 fixture pairs** (2 that must be tolerated, 5 that must fail) run against **3 presets** = **21 matrix cells**, all of them re-derived independently by `scripts/check_independent.py`. The fixture traces hold 49 recorded tool calls. **0 normalisers** are on by default and **12** are available and off.
+**182 tests**, **7 fixture pairs** (2 that must be tolerated, 5 that must fail) run against **3 presets** = **21 matrix cells**, all of them re-derived independently by `scripts/check_independent.py`. The fixture traces hold 49 recorded tool calls. **0 normalisers** are on by default and **12** are available and off.
 
 | case | `strict` | `default` | `loose` | should be |
 |---|---|---|---|---|
@@ -230,7 +230,7 @@ When extracting a Claude Code JSONL transcript, a `tool_use` is paired with its 
 `ok: false`; a completed non-error result records `ok: true` (including the ordinary
 success form that omits `is_error`). A running-only result, missing result, or ambiguous
 or malformed status leaves `ok` unavailable. Sidechain results cannot supply a main
-trace's evidence. An extraction that encounters an unparseable JSONL line or a malformed assistant record retains
+trace's evidence. An extraction that encounters an unparseable JSONL line, a malformed assistant record or a damaged user/tool-result envelope retains
 its recovered calls for inspection and saves a positive `malformedLines` count,
 including when writing to stdout. All comparison presets reject such incomplete
 traces (whether run or baseline), and the snapshot matcher will not create or

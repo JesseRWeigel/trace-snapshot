@@ -42,3 +42,35 @@ test('CLI does not tolerate order changes caused by implicit/explicit batch ID c
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('Claude extraction cannot merge distinct turns through requestId/uuid/line fallback collisions', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trace-group-namespace-'));
+  try {
+    const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+    const invoke = (...args) => spawnSync(process.execPath, [cli, ...args], {encoding:'utf8'});
+    const record = (tool, identity = {}) => JSON.stringify({
+      type: 'assistant', ...identity, message: { role: 'assistant', content: [
+        {type:'tool_use', id: tool, name: tool, input:{}},
+      ]},
+    });
+    const extract = (name, lines) => {
+      const input = join(dir, name + '.jsonl'), output = join(dir, name + '.json');
+      writeFileSync(input, lines.join('\n') + '\n');
+      const result = invoke('extract', input, '-o', output);
+      assert.equal(result.status, 0, result.stderr);
+      return output;
+    };
+    const expected = extract('expected', [record('Write', {requestId:'r1'}), record('Read', {uuid:'r1'})]);
+    const reversed = extract('reversed', [record('Read', {requestId:'r1'}), record('Write', {uuid:'r1'})]);
+    const mismatch = invoke('match', reversed, expected);
+    assert.equal(mismatch.status, 1, mismatch.stdout + mismatch.stderr);
+    const syntheticCollision = extract('line-collision', [record('Write', {requestId:'line:2'}), record('Read')]);
+    assert.equal(invoke('match', syntheticCollision, expected).status, 0);
+    const malformed = extract('bad-identity', [record('Write', {requestId:''}), record('Read', {requestId:''})]);
+    const result = invoke('match', malformed, expected);
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /unparseable line/);
+  } finally {
+    rmSync(dir, {recursive:true, force:true});
+  }
+});

@@ -334,3 +334,20 @@ test('direct recording and returned snapshots are detached from mutable evidence
   snapshot.steps[0].args.path = 'snapshot changed';
   assert.equal(rec.trace().steps[0].args.path, 'original');
 });
+
+test('included sidechains do not merge main batches sharing a request identifier', () => {
+  const transcript =
+    asst('shared', [use('Read', {file_path: 'main'})]) +
+    asst('shared', [use('Write', {file_path: 'sub'})], {isSidechain:true});
+  assert.deepEqual(groupsOf(fromClaudeTranscript(transcript, {includeSidechains:true})).map(g=>g.map(s=>s.tool)), [['Read'], ['Write']]);
+  assert.deepEqual(groupsOf(fromClaudeTranscript(transcript)).map(g=>g.map(s=>s.tool)), [['Read']]);
+});
+
+test('invalid request identifiers are counted once per record without discarding calls', () => {
+  const transcript = asst(0, [use('Read', {})]) + asst(false, [use('Write', {})]) +
+    asst('   ', [use('Glob', {})], {uuid:'unrelated'}) +
+    line({type:'assistant', uuid: {}, message:{content:[use('Finish', {})]}});
+  const trace = fromClaudeTranscript(transcript);
+  assert.equal(trace.malformedLines, 4);
+  assert.deepEqual(groupsOf(trace).map(g=>g.map(s=>s.tool)), [['Read'], ['Write'], ['Glob'], ['Finish']]);
+});

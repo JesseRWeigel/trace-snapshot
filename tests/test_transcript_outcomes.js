@@ -182,3 +182,25 @@ test('malformed count validation and clean legacy trace serialization', () => {
   assert.doesNotMatch(serialiseTrace(legacy), /malformedLines/);
   assert.equal(matchTrace(legacy, legacy).pass, true);
 });
+
+test('structured malformed assistant records cannot silently become passing traces', (t) => {
+  const good = calls('r1', [use('a')]) + results([result('a')]);
+  const bad = good +
+    JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: {} } }) + '\n' +
+    calls('r2', [null, { type: 'tool_use', id: 'lost', input: {} }]);
+  const recovered = fromClaudeTranscript(bad);
+  assert.deepEqual(recovered.steps, fromClaudeTranscript(good).steps);
+  assert.equal(recovered.malformedLines, 2, 'count each damaged record once');
+  const data = calls('r3', [use('b'), { type: 'tool_use', id: 'bad-args', name: 'Write', input: [] }]);
+  const partial = fromClaudeTranscript(data);
+  assert.deepEqual(partial.steps.map(s => s.tool), ['Read']);
+  assert.equal(partial.malformedLines, 1);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'trace-structured-'));
+  t.after(() => fs.rmSync(dir, { force: true, recursive: true }));
+  const cli = (...args) => spawnSync(process.execPath, [path.join(ROOT, 'src', 'cli.js'), ...args], { encoding: 'utf8' });
+  for (const [name, input] of [['good', good], ['bad', bad]]) {
+    fs.writeFileSync(path.join(dir, name + '.jsonl'), input);
+    assert.equal(cli('extract', path.join(dir, name + '.jsonl'), '-o', path.join(dir, name + '.json')).status, 0);
+  }
+  assert.equal(cli('match', path.join(dir, 'bad.json'), path.join(dir, 'good.json')).status, 1);
+});

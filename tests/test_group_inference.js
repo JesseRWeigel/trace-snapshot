@@ -74,3 +74,29 @@ test('Claude extraction cannot merge distinct turns through requestId/uuid/line 
     rmSync(dir, {recursive:true, force:true});
   }
 });
+
+test('a reused batch ID cannot move a call across an intervening batch in the CLI', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trace-reused-group-'));
+  try {
+    const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
+    const baseline = join(dir, 'baseline.json'), run = join(dir, 'run.json');
+    const steps = [{tool:'Write', group:0}, {tool:'Check', group:1}, {tool:'Read', group:0}];
+    const save = (file, steps) => writeFileSync(file, JSON.stringify({version:2, steps}));
+    const match = () => spawnSync(process.execPath, [cli, 'match', run, baseline], {encoding:'utf8'});
+    save(baseline, steps);
+    save(run, [steps[2], steps[1], steps[0]]);
+    const result = match();
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    save(run, steps.map((s, i) => ({...s, group:i+10})));
+    assert.equal(match().status, 0);
+    assert.deepEqual(groupsOf(makeTrace({steps})).map(g => g.map(s => s.tool)),
+      [['Write'], ['Check'], ['Read']]);
+    // Adjacent members of one batch are still reorderable.
+    const adjacent = [{tool:'Write', group:0}, {tool:'Read', group:0}, {tool:'Check', group:1}];
+    save(baseline, adjacent);
+    save(run, [adjacent[1], adjacent[0], adjacent[2]]);
+    assert.equal(match().status, 0);
+  } finally {
+    rmSync(dir, {recursive:true, force:true});
+  }
+});

@@ -249,10 +249,17 @@ export function fromClaudeTranscript(text, { name, includeSidechains = false } =
     }
     // Every tool_use in one request shares a batch. Fall back to the record uuid when a
     // transcript has no requestId, which happens for replayed or synthesised records.
-    const rid = rec.requestId ?? rec.uuid ?? `line:${lineNo}`;
+    // These are different identifier namespaces: a record UUID or synthetic line
+    // identifier must not accidentally turn a later request into a parallel call.
+    // Invalid explicit identifiers are damage, not evidence of a shared batch.
+    const validId = (id) => typeof id === 'string' && id.trim() !== '';
+    let damaged = (rec.requestId != null && !validId(rec.requestId)) ||
+      (rec.requestId == null && rec.uuid != null && !validId(rec.uuid));
+    const identity = validId(rec.requestId) ? ['request', rec.requestId]
+      : validId(rec.uuid) ? ['record', rec.uuid] : ['line', lineNo];
+    const rid = JSON.stringify([rec.isSidechain ? 'sidechain' : 'main', ...identity]);
     if (!groupIds.has(rid)) groupIds.set(rid, groupIds.size);
     const group = groupIds.get(rid);
-    let damaged = false;
     for (const block of content) {
       if (!isRecord(block) || typeof block.type !== 'string') {
         damaged = true;

@@ -205,7 +205,12 @@ export function fromClaudeTranscript(text, { name, includeSidechains = false } =
     }
     if (rec.isSidechain && !includeSidechains) continue;
     const content = rec.message?.content;
-    if (!Array.isArray(content)) continue;
+    if (!Array.isArray(content)) {
+      // A syntactically valid assistant record can still be damaged. Do not
+      // certify the remaining calls as a complete run if its content vanished.
+      if (rec.type === 'assistant') malformed++;
+      continue;
+    }
     const callIds = callsByScope[rec.isSidechain ? 1 : 0];
     if (rec.type === 'user' && (rec.message.role === undefined || rec.message.role === 'user')) {
       for (const block of content) {
@@ -238,16 +243,29 @@ export function fromClaudeTranscript(text, { name, includeSidechains = false } =
       continue;
     }
     if (rec.type !== 'assistant') continue;
+    if (rec.message.role !== undefined && rec.message.role !== 'assistant') {
+      malformed++;
+      continue;
+    }
     // Every tool_use in one request shares a batch. Fall back to the record uuid when a
     // transcript has no requestId, which happens for replayed or synthesised records.
     const rid = rec.requestId ?? rec.uuid ?? `line:${lineNo}`;
     if (!groupIds.has(rid)) groupIds.set(rid, groupIds.size);
     const group = groupIds.get(rid);
+    let damaged = false;
     for (const block of content) {
-      if (!block || typeof block !== 'object') continue;
+      if (!isRecord(block) || typeof block.type !== 'string') {
+        damaged = true;
+        continue;
+      }
       if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
         prose.push(block.text);
-      } else if (block.type === 'tool_use' && typeof block.name === 'string') {
+      } else if (block.type === 'tool_use') {
+        if (typeof block.name !== 'string' || !block.name ||
+            (block.input != null && !isRecord(block.input))) {
+          damaged = true;
+          continue;
+        }
         const step = { group, tool: block.name, args: block.input ?? {} };
         steps.push(step);
         if (typeof block.id === 'string' && block.id.trim()) {
@@ -263,6 +281,7 @@ export function fromClaudeTranscript(text, { name, includeSidechains = false } =
         }
       }
     }
+    if (damaged) malformed++;
   }
 
   const trace = makeTrace({ source: 'claude-code-transcript', name, steps, prose });

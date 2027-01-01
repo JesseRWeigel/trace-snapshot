@@ -10,7 +10,7 @@
 // batch the model expressed no ordering, so ordering there is not a contract. Between batches
 // it did, because the second batch was written after the first batch's results came back.
 
-import { makeTrace } from './trace.js';
+import { makeTrace, TraceError } from './trace.js';
 
 export class RecordError extends Error {}
 
@@ -31,12 +31,29 @@ export function createRecorder({ source = 'live', name } = {}) {
   const steps = [];
   const prose = [];
   let group = 0;
+  let captureError;
+
+  const captureArgs = (tool, args) => {
+    // structuredClone can discard symbols/non-enumerable properties, flatten
+    // custom prototypes, or evaluate accessors before makeTrace sees them.
+    // Check the original value first; keep executing tools as before, but
+    // refuse to certify a snapshot of a run with lossy argument evidence.
+    const input = args ?? {};
+    try {
+      makeTrace({ steps: [{ tool, args: input }] });
+    } catch (error) {
+      if (!(error instanceof TraceError)) throw error;
+      captureError ??= error;
+      return {};
+    }
+    return structuredClone(input);
+  };
 
   const record = (tool, args, ok = true, evidence = {}) => {
     steps.push({
       group,
       tool,
-      args: structuredClone(args ?? {}),
+      args: captureArgs(tool, args),
       ok,
       ...(evidence.exitCode === undefined ? {} : { exitCode: evidence.exitCode }),
       ...(evidence.artifacts === undefined ? {} : { artifacts: structuredClone(evidence.artifacts) }),
@@ -80,7 +97,7 @@ export function createRecorder({ source = 'live', name } = {}) {
             // Capture invocation order and the current batch before starting the tool.
             // Pending calls have no terminal evidence yet; a late completion must not
             // move an attempted call across a later stepBoundary.
-            const step = { group, tool: toolName, args: structuredClone(args ?? {}) };
+            const step = { group, tool: toolName, args: captureArgs(toolName, args) };
             steps.push(step);
             try {
               const r = await tool.execute(args, ctx);
@@ -96,6 +113,7 @@ export function createRecorder({ source = 'live', name } = {}) {
       return out;
     },
     trace() {
+      if (captureError) throw captureError;
       return makeTrace({ source, name, steps: structuredClone(steps), prose });
     },
   };

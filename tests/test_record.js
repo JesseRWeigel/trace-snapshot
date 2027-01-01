@@ -386,3 +386,23 @@ test('live traces reject argument values that cannot be faithfully compared or s
   rec.record('example', { one: repeated, two: repeated, array: [null, true, 'text'] });
   assert.deepEqual(rec.trace().steps[0].args, { one: { number: 42 }, two: { number: 42 }, array: [null, true, 'text'] });
 });
+
+test('recorder does not silently flatten custom objects or discard hidden arguments before validation', async () => {
+  class Query {
+    constructor() { this.limit = 3; }
+  }
+  const nonEnumerable = Object.defineProperty({ visible: true }, 'hidden', { value: 42 });
+  const symbolKey = { visible: true, [Symbol('hidden')]: 42 };
+  let getterReads = 0;
+  const accessor = { get value() { getterReads++; return 42; } };
+  for (const args of [new Query(), { nested: new Query() }, nonEnumerable, symbolKey, accessor]) {
+    const rec = createRecorder();
+    const wrapped = rec.wrapTools({ example: { execute: async input => input === args } });
+    assert.equal(await wrapped.example.execute(args), true);
+    assert.throws(() => rec.trace(), /JSON-compatible/);
+    const direct = createRecorder();
+    direct.record('example', args);
+    assert.throws(() => direct.trace(), /JSON-compatible/);
+  }
+  assert.equal(getterReads, 0, 'capture should not evaluate argument accessors');
+});

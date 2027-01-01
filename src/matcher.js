@@ -54,9 +54,11 @@ function refuseOutcomeWrite(trace, config) {
 }
 
 export function toMatchAgentTrace(received, nameOrOptions, maybeOptions) {
+  const isNot = this?.isNot === true;
   const name = typeof nameOrOptions === 'string' ? nameOrOptions : nameOrOptions?.name;
   const options = (typeof nameOrOptions === 'string' ? maybeOptions : nameOrOptions) ?? {};
   if (!name) {
+    if (isNot) throw new Error('toMatchAgentTrace needs a snapshot name');
     return {
       pass: false,
       message: () => 'toMatchAgentTrace needs a snapshot name, for example toMatchAgentTrace("search-flow")',
@@ -69,6 +71,7 @@ export function toMatchAgentTrace(received, nameOrOptions, maybeOptions) {
   const config = resolveConfig(comparison);
   const actual = asTrace(received);
   if (actual.malformedLines > 0) {
+    if (isNot) throw new Error('refusing to match an incomplete snapshot: run contains unparseable lines');
     return {
       pass: false,
       message: () => `run contains ${actual.malformedLines} unparseable line(s); refusing to match or write an incomplete snapshot`,
@@ -82,6 +85,9 @@ export function toMatchAgentTrace(received, nameOrOptions, maybeOptions) {
   const env = options.env ?? process.env;
 
   if (snap.status === 'absent') {
+    // A negated assertion is a comparison, never a baseline writer. Throw instead
+    // of returning false, which the test runner would invert into success.
+    if (isNot) throw new Error(`negated toMatchAgentTrace requires an existing snapshot at ${snap.file}`);
     // Writing a snapshot on first sight is convenient locally and dangerous in CI, where it
     // turns a missing baseline into a silent pass forever. So CI must be told explicitly.
     if (env.CI && !shouldUpdate(env)) {
@@ -102,9 +108,12 @@ export function toMatchAgentTrace(received, nameOrOptions, maybeOptions) {
     };
   }
 
+  if (isNot && snap.trace.malformedLines > 0) {
+    throw new Error('refusing to match an incomplete snapshot: baseline contains unparseable lines');
+  }
   const result = matchTrace(actual, snap.trace, config);
 
-  if (!result.pass && shouldUpdate(env)) {
+  if (!isNot && !result.pass && shouldUpdate(env)) {
     const refused = refuseOutcomeWrite(actual, config);
     if (refused) return refused;
     writeSnapshot(dir, name, { ...actual, name });
@@ -114,7 +123,6 @@ export function toMatchAgentTrace(received, nameOrOptions, maybeOptions) {
     };
   }
 
-  const isNot = this?.isNot === true;
   return {
     pass: result.pass,
     result,

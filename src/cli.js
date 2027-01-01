@@ -99,6 +99,9 @@ function loadConfig(argv) {
         die(`${cfgFile}: unknown config field ${JSON.stringify(key)}`);
       }
     }
+    if (argv.includes('--preset') && Object.hasOwn(input, 'preset') && input.preset !== preset) {
+      die(`${cfgFile}: conflicting preset declarations in --preset and config`);
+    }
     cfg = { ...cfg, ...input };
   }
   return cfg;
@@ -144,7 +147,7 @@ function validateMatchOptions(argv) {
 function cmdMatch(argv) {
   validateMatchOptions(argv);
   const positional = positionalArgs(argv);
-  if (positional.length < 2) die('match needs <run.json> <snapshot.json>');
+  if (positional.length !== 2) die('match needs exactly two trace paths: <run.json> <snapshot.json>');
   const actual = readTrace(positional[0]);
   const expected = readTrace(positional[1]);
   let result;

@@ -255,3 +255,29 @@ test('non-finite tool arguments cannot silently become null or alter an extracte
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('match rejects ambiguous preset sources before issuing a verdict', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trace-preset-conflict-'));
+  try {
+    const config = join(dir, 'config.json');
+    writeFileSync(config, JSON.stringify({ preset: 'loose' }));
+    const conflict = invoke('match', run, snapshot, '--preset', 'strict', '--config', config);
+    assert.equal(conflict.status, 2, conflict.stdout + conflict.stderr);
+    assert.match(conflict.stderr, /conflicting preset/);
+    assert.equal(conflict.stdout, '');
+    // Config-only preset remains supported, as do matching declarations.
+    assert.equal(invoke('match', run, snapshot, '--config', config).status, 0);
+    assert.equal(invoke('match', run, snapshot, '--config', config, '--preset', 'loose').status, 0);
+    writeFileSync(config, JSON.stringify({ outcomes: 'ignore' }));
+    assert.equal(invoke('match', run, snapshot, '--preset', 'strict', '--config', config).status, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('match rejects extra trace paths instead of ignoring them', () => {
+  const extra = invoke('match', run, snapshot, run);
+  assert.equal(extra.status, 2, extra.stdout + extra.stderr);
+  assert.match(extra.stderr, /exactly two/);
+  assert.equal(extra.stdout, '');
+});

@@ -204,3 +204,42 @@ test('outcome assertion never creates or updates a snapshot from unavailable com
   // Structural-only snapshots intentionally support unavailable completion.
   assert.equal(expectShim(pending).toMatchAgentTrace('shape-only', { dir, env: {} }).pass, true);
 });
+
+test('negated matcher requires an existing baseline, even in update mode', (t) => {
+  const dir = tmpdir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const env of [{}, { CI: '1' }, { UPDATE_TRACE_SNAPSHOTS: '1' }]) {
+    assert.throws(() => expectShim(T([R(0, 'a.ts')])).not.toMatchAgentTrace('missing', { dir, env }), /negated.*existing snapshot/i);
+    assert.equal(fs.existsSync(snapshotPath(dir, 'missing')), false);
+  }
+});
+
+test('negated matcher never updates the baseline and compares normally in update mode', (t) => {
+  const dir = tmpdir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  writeSnapshot(dir, 'flow', T([R(0, 'a.ts')]));
+  const before = fs.readFileSync(snapshotPath(dir, 'flow'));
+  const options = { dir, env: { UPDATE_TRACE_SNAPSHOTS: '1' } };
+  const different = expectShim(T([R(0, 'b.ts')])).not.toMatchAgentTrace('flow', options);
+  assert.equal(different.pass, false, 'runner inverts a genuine mismatch to success');
+  assert.deepEqual(fs.readFileSync(snapshotPath(dir, 'flow')), before);
+  const same = expectShim(T([R(0, 'a.ts')])).not.toMatchAgentTrace('flow', options);
+  assert.equal(same.pass, true, 'runner inverts a genuine match to failure');
+  assert.deepEqual(fs.readFileSync(snapshotPath(dir, 'flow')), before);
+});
+
+test('negated matcher rejects incomplete input rather than passing on missing evidence', (t) => {
+  const dir = tmpdir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  writeSnapshot(dir, 'flow', T([R(0, 'a.ts')]));
+  const before = fs.readFileSync(snapshotPath(dir, 'flow'));
+  assert.throws(() => expectShim(makeTrace({ steps: [R(0, 'a.ts')], malformedLines: 1 }))
+    .not.toMatchAgentTrace('flow', { dir }), /incomplete snapshot/);
+  assert.throws(() => expectShim(T([R(0, 'a.ts')])).not.toMatchAgentTrace(), /needs a snapshot name/);
+  assert.deepEqual(fs.readFileSync(snapshotPath(dir, 'flow')), before);
+  // An existing file may carry incompleteness from an older extraction.
+  const incomplete = JSON.stringify({ ...T([R(0, 'a.ts')]), malformedLines: 1 });
+  fs.writeFileSync(snapshotPath(dir, 'flow'), incomplete);
+  assert.throws(() => expectShim(T([R(0, 'a.ts')])).not.toMatchAgentTrace('flow', { dir }), /incomplete snapshot/);
+  assert.equal(fs.readFileSync(snapshotPath(dir, 'flow'), 'utf8'), incomplete);
+});

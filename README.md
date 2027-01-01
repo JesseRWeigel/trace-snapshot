@@ -44,7 +44,8 @@ test('the research agent still reads before it writes', async () => {
 The snapshot lands in `__traces__/strict-mode-audit.trace.json` next to the test.
 `UPDATE_TRACE_SNAPSHOTS=1` accepts a new run. Under `CI` a missing snapshot is a failure rather
 than a self-written green baseline, because a snapshot created by the run it is meant to check
-asserts nothing.
+asserts nothing. Negated assertions (`expect(run).not.toMatchAgentTrace(name)`) require an
+existing, complete baseline and never create or update snapshots, even in update mode.
 
 ## The hard part is where the line sits
 
@@ -55,7 +56,7 @@ than described.
 
 <!-- generated:begin -->
 
-**183 tests**, **7 fixture pairs** (2 that must be tolerated, 5 that must fail) run against **3 presets** = **21 matrix cells**, all of them re-derived independently by `scripts/check_independent.py`. The fixture traces hold 49 recorded tool calls. **0 normalisers** are on by default and **12** are available and off.
+**186 tests**, **7 fixture pairs** (2 that must be tolerated, 5 that must fail) run against **3 presets** = **21 matrix cells**, all of them re-derived independently by `scripts/check_independent.py`. The fixture traces hold 49 recorded tool calls. **0 normalisers** are on by default and **12** are available and off.
 
 | case | `strict` | `default` | `loose` | should be |
 |---|---|---|---|---|

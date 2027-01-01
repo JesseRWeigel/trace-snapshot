@@ -30,19 +30,41 @@ export class TraceError extends Error {}
  * @property {number} [malformedLines] unparseable transcript records, if known
  */
 
-// JSON.stringify converts non-finite numbers to null. Reject them before
-// normalisation, comparison or snapshot persistence can lose that distinction.
-function assertFiniteArgs(args, label) {
-  const seen = new WeakSet();
-  const pending = [args];
+// Trace arguments are JSON objects, not arbitrary JavaScript graphs. Otherwise
+// Date/Map become {}, undefined becomes null, and cyclic values overflow the
+// comparison or serializer. Reject these before any snapshot can certify them.
+function assertJsonArgs(args, label) {
+  if (args === undefined) return; // an omitted top-level argument means {}
+  const active = new WeakSet();
+  const pending = [{ value: args, exit: false }];
+  const invalid = () => { throw new TraceError(`${label} has non-JSON-compatible args`); };
   while (pending.length) {
-    const value = pending.pop();
-    if (typeof value === 'number' && !Number.isFinite(value)) {
-      throw new TraceError(`${label} has a non-finite number in args`);
+    const { value, exit } = pending.pop();
+    if (exit) {
+      active.delete(value);
+      continue;
     }
-    if (value !== null && typeof value === 'object' && !seen.has(value)) {
-      seen.add(value);
-      for (const child of Object.values(value)) pending.push(child);
+    if (typeof value === 'number') {
+      if (!Number.isFinite(value)) throw new TraceError(`${label} has a non-finite number in args`);
+      continue;
+    }
+    if (value === null || typeof value === 'string' || typeof value === 'boolean') continue;
+    if (typeof value !== 'object') invalid();
+    if (active.has(value)) throw new TraceError(`${label} has cyclic args`);
+    const array = Array.isArray(value);
+    const proto = Object.getPrototypeOf(value);
+    if (!array && proto !== Object.prototype && proto !== null) invalid();
+    const keys = Reflect.ownKeys(value);
+    if (array && (keys.length !== value.length + 1 ||
+        !keys.every((key) => key === 'length' || (typeof key === 'string' &&
+          /^(0|[1-9][0-9]*)$/.test(key) && Number(key) < value.length)))) invalid();
+    active.add(value);
+    pending.push({ value, exit: true });
+    for (const key of keys) {
+      if (array && key === 'length') continue;
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (typeof key !== 'string' || !descriptor.enumerable || !Object.hasOwn(descriptor, 'value')) invalid();
+      pending.push({ value: descriptor.value, exit: false });
     }
   }
 }
@@ -71,7 +93,7 @@ export function makeTrace({ version = TRACE_VERSION, source = 'unknown', name, s
     if (s.args !== undefined && (typeof s.args !== 'object' || s.args === null || Array.isArray(s.args))) {
       throw new TraceError(`step ${i} (${s.tool}) has non-object args`);
     }
-    assertFiniteArgs(s.args, `step ${i} (${s.tool})`);
+    assertJsonArgs(s.args, `step ${i} (${s.tool})`);
     if (s.ok !== undefined && typeof s.ok !== 'boolean') {
       throw new TraceError(`step ${i} (${s.tool}) has non-boolean ok`);
     }

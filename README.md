@@ -56,7 +56,7 @@ than described.
 
 <!-- generated:begin -->
 
-**189 tests**, **7 fixture pairs** (2 that must be tolerated, 5 that must fail) run against **3 presets** = **21 matrix cells**, all of them re-derived independently by `scripts/check_independent.py`. The fixture traces hold 49 recorded tool calls. **0 normalisers** are on by default and **12** are available and off.
+**190 tests**, **7 fixture pairs** (2 that must be tolerated, 5 that must fail) run against **3 presets** = **21 matrix cells**, all of them re-derived independently by `scripts/check_independent.py`. The fixture traces hold 49 recorded tool calls. **0 normalisers** are on by default and **12** are available and off.
 
 | case | `strict` | `default` | `loose` | should be |
 |---|---|---|---|---|
@@ -170,6 +170,8 @@ Three entry points, all producing the same trace format:
 Live wrapped calls are recorded at invocation in their original batch, even when their results
 arrive out of order or after a step boundary. Pending calls have no `ok` evidence; successful
 calls gain `ok: true` and a call that throws stays recorded with `ok: false`.
+Arguments must be JSON-compatible: convert Dates, Maps, and other non-JSON values explicitly,
+and avoid undefined values, sparse arrays, and cycles. Invalid arguments cannot form a baseline.
 
 ## Outcome and artifact assertions
 

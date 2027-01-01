@@ -371,3 +371,18 @@ test('wrapTools preserves own tool names that collide with Object prototype prop
   assert.equal(Object.getPrototypeOf(wrappedSchema), Object.prototype);
   assert.equal(wrappedSchema.__proto__, schemaOnly.__proto__);
 });
+
+test('live traces reject argument values that cannot be faithfully compared or stored as JSON', async () => {
+  const cycle = {};
+  cycle.self = cycle;
+  for (const value of [new Date('2026-01-01'), new Map([['a', 1]]), undefined, 1n, [,,], cycle]) {
+    const rec = createRecorder();
+    const w = rec.wrapTools({ example: { execute: async () => 'done' } });
+    assert.equal(await w.example.execute({ value }), 'done');
+    assert.throws(() => rec.trace(), /JSON-compatible|cyclic/);
+  }
+  const rec = createRecorder();
+  const repeated = { number: 42 };
+  rec.record('example', { one: repeated, two: repeated, array: [null, true, 'text'] });
+  assert.deepEqual(rec.trace().steps[0].args, { one: { number: 42 }, two: { number: 42 }, array: [null, true, 'text'] });
+});

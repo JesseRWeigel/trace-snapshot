@@ -173,3 +173,34 @@ test('invalid comparison options never create or update a snapshot', () => {
     assert.equal(fs.readFileSync(snapshotPath(dir, 'existing'), 'utf8'), before);
   }
 });
+
+test('outcome assertion never creates or updates a snapshot from unavailable completion evidence', (t) => {
+  const dir = tmpdir();
+  t.after(() => fs.rmSync(dir, { force: true, recursive: true }));
+  const good = T([{ ...R(0, 'a.ts'), ok: true }]);
+  const pending = T([R(0, 'a.ts')]);
+  const legacy = makeTrace({ version: 1, steps: [{ ...R(0, 'a.ts'), ok: true }] });
+  writeSnapshot(dir, 'existing', good);
+  const before = fs.readFileSync(snapshotPath(dir, 'existing'));
+  for (const actual of [pending, legacy]) {
+    for (const env of [{}, { UPDATE_TRACE_SNAPSHOTS: '1' }]) {
+      const result = expectShim(actual).toMatchAgentTrace('fresh', { dir, env, outcomes: 'assert' });
+      assert.equal(result.pass, false);
+      assert.match(result.message(), /outcome evidence|completion status/);
+      assert.equal(fs.existsSync(snapshotPath(dir, 'fresh')), false);
+    }
+    const updated = expectShim(actual).toMatchAgentTrace('existing', {
+      dir, env: { UPDATE_TRACE_SNAPSHOTS: '1' }, outcomes: 'assert',
+    });
+    assert.equal(updated.pass, false);
+    assert.deepEqual(fs.readFileSync(snapshotPath(dir, 'existing')), before);
+  }
+  // A recorded failure is available evidence, not a pending outcome.
+  const failed = T([{ ...R(0, 'a.ts'), ok: false }]);
+  const options = { dir, env: { UPDATE_TRACE_SNAPSHOTS: '1' }, outcomes: 'assert' };
+  assert.equal(expectShim(failed).toMatchAgentTrace('fresh-failure', options).pass, true);
+  assert.equal(expectShim(failed).toMatchAgentTrace('existing', options).pass, true);
+  assert.equal(expectShim(failed).toMatchAgentTrace('existing', { ...options, env: {} }).pass, true);
+  // Structural-only snapshots intentionally support unavailable completion.
+  assert.equal(expectShim(pending).toMatchAgentTrace('shape-only', { dir, env: {} }).pass, true);
+});

@@ -33,6 +33,26 @@ function asTrace(received) {
   );
 }
 
+// Creation and update must not certify a run that could never serve as an
+// outcome-asserting baseline. Keep this guard at the write boundary: permitted
+// extra or missing calls need not defeat a comparison against an existing snapshot.
+function invalidOutcomeBaseline(trace, config) {
+  if (config.outcomes !== 'assert' || trace.steps.length === 0) return null;
+  if (trace.version < 2) return 'legacy trace version cannot store outcome evidence';
+  const unavailable = trace.steps.find((step) => typeof step.ok !== 'boolean');
+  return unavailable
+    ? `step ${unavailable.i} (${unavailable.tool}) completion status is unavailable`
+    : null;
+}
+
+function refuseOutcomeWrite(trace, config) {
+  const problem = invalidOutcomeBaseline(trace, config);
+  return problem === null ? null : {
+    pass: false,
+    message: () => `${problem}; refusing to create or update an outcome-asserting snapshot`,
+  };
+}
+
 export function toMatchAgentTrace(received, nameOrOptions, maybeOptions) {
   const name = typeof nameOrOptions === 'string' ? nameOrOptions : nameOrOptions?.name;
   const options = (typeof nameOrOptions === 'string' ? maybeOptions : nameOrOptions) ?? {};
@@ -73,6 +93,8 @@ export function toMatchAgentTrace(received, nameOrOptions, maybeOptions) {
           `  to check asserts nothing. Commit the snapshot, or set ${UPDATE_ENV}=1 deliberately.`,
       };
     }
+    const refused = refuseOutcomeWrite(actual, config);
+    if (refused) return refused;
     writeSnapshot(dir, name, { ...actual, name });
     return {
       pass: true,
@@ -83,6 +105,8 @@ export function toMatchAgentTrace(received, nameOrOptions, maybeOptions) {
   const result = matchTrace(actual, snap.trace, config);
 
   if (!result.pass && shouldUpdate(env)) {
+    const refused = refuseOutcomeWrite(actual, config);
+    if (refused) return refused;
     writeSnapshot(dir, name, { ...actual, name });
     return {
       pass: true,

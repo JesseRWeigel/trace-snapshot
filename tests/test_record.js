@@ -351,3 +351,23 @@ test('invalid request identifiers are counted once per record without discarding
   assert.equal(trace.malformedLines, 4);
   assert.deepEqual(groupsOf(trace).map(g=>g.map(s=>s.tool)), [['Read'], ['Write'], ['Glob'], ['Finish']]);
 });
+
+test('wrapTools preserves own tool names that collide with Object prototype properties', async () => {
+  const rec = createRecorder();
+  const original = Object.fromEntries([
+    ['__proto__', { execute: async (args) => args.value }],
+    ['constructor', { description: 'non-executable schema' }],
+  ]);
+  const wrapped = rec.wrapTools(original);
+  assert.deepEqual(Object.keys(wrapped), Object.keys(original));
+  assert.equal(Object.getPrototypeOf(wrapped), Object.prototype);
+  assert.equal(await wrapped.__proto__.execute({ value: 'synthetic' }), 'synthetic');
+  assert.deepEqual(rec.trace().steps, [
+    { i: 0, group: 0, tool: '__proto__', args: { value: 'synthetic' }, ok: true },
+  ]);
+  assert.equal(wrapped.constructor, original.constructor);
+  const schemaOnly = Object.fromEntries([['__proto__', { description: 'schema only' }]]);
+  const wrappedSchema = rec.wrapTools(schemaOnly);
+  assert.equal(Object.getPrototypeOf(wrappedSchema), Object.prototype);
+  assert.equal(wrappedSchema.__proto__, schemaOnly.__proto__);
+});

@@ -64,12 +64,17 @@ export function createRecorder({ source = 'live', name } = {}) {
       if (!tools || typeof tools !== 'object') throw new RecordError('wrapTools needs a tools object');
       /** @type {Record<string, any>} */
       const out = {};
+      // Tool names are data, including __proto__. Assignment to that name
+      // would change the wrapper's prototype instead of registering the tool.
+      const setTool = (name, value) => Object.defineProperty(out, name, {
+        value, enumerable: true, configurable: true, writable: true,
+      });
       for (const [toolName, tool] of Object.entries(tools)) {
         if (!tool || typeof tool.execute !== 'function') {
-          out[toolName] = tool;
+          setTool(toolName, tool);
           continue;
         }
-        out[toolName] = {
+        setTool(toolName, {
           ...tool,
           execute: async (args, ctx) => {
             // Capture invocation order and the current batch before starting the tool.
@@ -86,7 +91,7 @@ export function createRecorder({ source = 'live', name } = {}) {
               throw e;
             }
           },
-        };
+        });
       }
       return out;
     },

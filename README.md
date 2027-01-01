@@ -55,7 +55,7 @@ than described.
 
 <!-- generated:begin -->
 
-**182 tests**, **7 fixture pairs** (2 that must be tolerated, 5 that must fail) run against **3 presets** = **21 matrix cells**, all of them re-derived independently by `scripts/check_independent.py`. The fixture traces hold 49 recorded tool calls. **0 normalisers** are on by default and **12** are available and off.
+**183 tests**, **7 fixture pairs** (2 that must be tolerated, 5 that must fail) run against **3 presets** = **21 matrix cells**, all of them re-derived independently by `scripts/check_independent.py`. The fixture traces hold 49 recorded tool calls. **0 normalisers** are on by default and **12** are available and off.
 
 | case | `strict` | `default` | `loose` | should be |
 |---|---|---|---|---|
@@ -212,6 +212,8 @@ SHA-256 values, and hashes attached to `exists: false` are rejected while loadin
 
 Version 1 and versionless legacy traces still load and compare structurally. Assertion mode reports
 their outcome evidence as unavailable. It does not infer success from a legacy trace.
+The matcher also refuses to create or update an outcome-asserting snapshot with unavailable
+completion evidence, even when `UPDATE_TRACE_SNAPSHOTS=1`. Capture a terminal result first.
 
 For an [AI SDK result](https://ai-sdk.dev/docs/ai-sdk-core/tools-and-tool-calling),
 `fromAiSdkResult` pairs calls with reported outputs by unique `toolCallId` and matching

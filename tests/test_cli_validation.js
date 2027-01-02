@@ -316,3 +316,32 @@ test('matrix refuses empty or repeated fixture cases rather than certifying vacu
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('match fails closed on malformed explicit parallel batch IDs', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trace-invalid-batch-'));
+  try {
+    const baseline = join(dir, 'baseline.json');
+    const actual = join(dir, 'actual.json');
+    writeFileSync(baseline, '{"steps":[{"tool":"Read","group":0},{"tool":"Write","group":1}]}');
+    for (const malformed of ['null', '"1"', '1.5', '1e400', '9007199254740993']) {
+      writeFileSync(actual, '{"steps":[{"tool":"Read","group":0},{"tool":"Write","group":' + malformed + '}]}');
+      for (const [runFile, baseFile] of [[actual, baseline], [baseline, actual]]) {
+        const result = invoke('match', runFile, baseFile);
+        assert.equal(result.status, 2, malformed + ': ' + result.stdout + result.stderr);
+        assert.match(result.stderr, /non-safe-integer group/);
+        assert.equal(result.stdout, '');
+      }
+    }
+    // Distinct IDs outside the safe integer range can round to the same JS
+    // number and falsely turn sequential tool calls into a parallel batch.
+    writeFileSync(baseline, '{"steps":[{"tool":"Read","group":0},{"tool":"Write","group":0}]}');
+    writeFileSync(actual, '{"steps":[{"tool":"Read","group":9007199254740992},{"tool":"Write","group":9007199254740993}]}');
+    assert.equal(invoke('match', actual, baseline).status, 2);
+    writeFileSync(baseline, '{"steps":[{"tool":"Read","group":0},{"tool":"Write","group":1}]}');
+    // Omitted group IDs still mean individual calls; negative safe IDs are valid.
+    writeFileSync(actual, '{"steps":[{"tool":"Read","group":-5},{"tool":"Write"}]}');
+    assert.equal(invoke('match', actual, baseline).status, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

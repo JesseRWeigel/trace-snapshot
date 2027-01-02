@@ -80,7 +80,7 @@ export function makeTrace({ version = TRACE_VERSION, source = 'unknown', name, s
   }
   // Missing batch IDs imply separate calls, never membership in any explicitly
   // recorded batch (including IDs used later in the same trace).
-  const explicitGroups = new Set(steps.filter(s => Number.isInteger(s?.group)).map(s => s.group));
+  const explicitGroups = new Set(steps.filter(s => Number.isSafeInteger(s?.group)).map(s => s.group));
   let autoGroup = 0;
   const nextGroup = () => {
     while (explicitGroups.has(autoGroup)) autoGroup++;
@@ -133,7 +133,10 @@ export function makeTrace({ version = TRACE_VERSION, source = 'unknown', name, s
         };
       });
     }
-    const group = Number.isInteger(s.group) ? s.group : nextGroup();
+    if (s.group !== undefined && !Number.isSafeInteger(s.group)) {
+      throw new TraceError(`step ${i} (${s.tool}) has non-safe-integer group`);
+    }
+    const group = s.group === undefined ? nextGroup() : s.group;
     return {
       i,
       group,

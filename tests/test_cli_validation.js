@@ -399,3 +399,32 @@ test('match rejects imprecise exit-code evidence before comparing outcomes', () 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('matrix refuses invalid options or surplus fixture paths instead of certifying the wrong suite', () => {
+  const base = fileURLToPath(new URL('../fixtures', import.meta.url));
+  const dir = mkdtempSync(join(tmpdir(), 'trace-matrix-options-'));
+  try {
+    // This deliberately broken suite must never be mistaken for the bundled fixtures.
+    writeFileSync(join(dir, 'cases.json'), '{"cases":[]}');
+    assert.equal(invoke('matrix', dir).status, 2);
+    for (const [args, diagnostic] of [
+      [['--config', dir], /unknown option --config for matrix/],
+      [['--jsno'], /unknown option --jsno for matrix/],
+      [['--json', '--json'], /duplicate option --json/],
+      [[base, dir], /matrix accepts at most one fixture directory/],
+    ]) {
+      const result = invoke('matrix', ...args);
+      assert.equal(result.status, 2, args.join(' ') + ': ' + result.stdout + result.stderr);
+      assert.match(result.stderr, diagnostic);
+      assert.equal(result.stdout, '');
+    }
+    for (const args of [['--json', base], [base, '--json'], ['--json']]) {
+      const result = invoke('matrix', ...args);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(JSON.parse(result.stdout).mismatches, 0);
+      assert.ok(JSON.parse(result.stdout).cases.length > 0);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

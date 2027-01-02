@@ -75,6 +75,11 @@ export function makeTrace({ version = TRACE_VERSION, source = 'unknown', name, s
     throw new TraceError(`trace version ${version}, this build understands ${LEGACY_TRACE_VERSION} and ${TRACE_VERSION}`);
   }
   if (!Array.isArray(steps)) throw new TraceError('steps must be an array');
+  // Array.map skips holes; the serializer could then store a missing call as
+  // an empty baseline. A missing element is not evidence of an empty run.
+  for (let i = 0; i < steps.length; i++) {
+    if (!Object.hasOwn(steps, i)) throw new TraceError(`missing step ${i} in steps array`);
+  }
   if (malformedLines !== undefined && (!Number.isSafeInteger(malformedLines) || malformedLines < 0)) {
     throw new TraceError('malformedLines must be a non-negative safe integer');
   }
@@ -104,6 +109,13 @@ export function makeTrace({ version = TRACE_VERSION, source = 'unknown', name, s
     if (s.artifacts !== undefined) {
       if (!Array.isArray(s.artifacts)) {
         throw new TraceError(`step ${i} (${s.tool}) has non-array artifacts`);
+      }
+      // A sparse array would similarly erase an expected artifact from the
+      // persisted baseline, allowing later runs without that evidence to pass.
+      for (let ai = 0; ai < s.artifacts.length; ai++) {
+        if (!Object.hasOwn(s.artifacts, ai)) {
+          throw new TraceError(`step ${i} (${s.tool}) has missing artifact ${ai}`);
+        }
       }
       const seen = new Set();
       artifacts = s.artifacts.map((artifact, ai) => {

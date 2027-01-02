@@ -97,8 +97,8 @@ export function makeTrace({ version = TRACE_VERSION, source = 'unknown', name, s
     if (s.ok !== undefined && typeof s.ok !== 'boolean') {
       throw new TraceError(`step ${i} (${s.tool}) has non-boolean ok`);
     }
-    if (s.exitCode !== undefined && !Number.isInteger(s.exitCode)) {
-      throw new TraceError(`step ${i} (${s.tool}) has non-integer exitCode`);
+    if (s.exitCode !== undefined && !Number.isSafeInteger(s.exitCode)) {
+      throw new TraceError(`step ${i} (${s.tool}) has non-safe-integer exitCode`);
     }
     let artifacts;
     if (s.artifacts !== undefined) {

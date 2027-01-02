@@ -243,3 +243,46 @@ test('negated matcher rejects incomplete input rather than passing on missing ev
   assert.throws(() => expectShim(T([R(0, 'a.ts')])).not.toMatchAgentTrace('flow', { dir }), /incomplete snapshot/);
   assert.equal(fs.readFileSync(snapshotPath(dir, 'flow'), 'utf8'), incomplete);
 });
+
+test('incomplete array evidence cannot create or replace a passing artifact snapshot', () => {
+  const dir = tmpdir();
+  try {
+    const options = { dir, env: {}, outcomes: 'assert' };
+    const baselineFile = snapshotPath(dir, 'report');
+    const record = (artifacts) => {
+      const rec = createRecorder();
+      rec.record('WriteReport', {}, true, { artifacts });
+      return rec;
+    };
+    const incomplete = record(new Array(1));
+    assert.throws(() => expectShim(incomplete).toMatchAgentTrace('report', options), /missing artifact/);
+    assert.equal(fs.existsSync(baselineFile), false);
+    const good = record([{ path: 'report.md', exists: true }]);
+    assert.equal(expectShim(good).toMatchAgentTrace('report', options).pass, true);
+    const original = fs.readFileSync(baselineFile, 'utf8');
+    const more = [{ path: 'report.md', exists: true }];
+    more.length = 2;
+    assert.throws(() => expectShim(record(more)).toMatchAgentTrace('report', {
+      ...options, env: { UPDATE_TRACE_SNAPSHOTS: '1' },
+    }), /missing artifact/);
+    assert.equal(fs.readFileSync(baselineFile, 'utf8'), original);
+    const missing = createRecorder();
+    missing.record('WriteReport', {}, true);
+    assert.equal(expectShim(missing).toMatchAgentTrace('report', options).pass, false);
+    assert.equal(expectShim(good).toMatchAgentTrace('report', options).pass, true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a sparse tool-call trace cannot be written as an empty baseline', () => {
+  const dir = tmpdir();
+  try {
+    const steps = new Array(1);
+    assert.throws(() => expectShim({ steps }).toMatchAgentTrace('sparse', { dir, env: {} }), /missing step/);
+    assert.equal(fs.existsSync(snapshotPath(dir, 'sparse')), false);
+    assert.equal(expectShim({ steps: [] }).toMatchAgentTrace('empty', { dir, env: {} }).pass, true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

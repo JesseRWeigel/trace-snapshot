@@ -132,8 +132,8 @@ export function fromAiSdkResult(result, { name } = {}) {
   const prose = [];
   const callIds = new Map();
   const evidenceByGroup = [];
-  result.steps.forEach((s, gi) => {
-    if (!isRecord(s)) throw new RecordError(`step ${gi}: expected an object`);
+  for (const [gi, s] of result.steps.entries()) {
+    if (!Object.hasOwn(result.steps, gi) || !isRecord(s)) throw new RecordError(`step ${gi}: expected an object`);
     if (typeof s.text === 'string' && s.text.trim()) prose.push(s.text);
     const calls = s.toolCalls ?? [];
     if (!Array.isArray(calls)) throw new RecordError(`step ${gi}: toolCalls is not an array`);
@@ -159,7 +159,7 @@ export function fromAiSdkResult(result, { name } = {}) {
     } else if (Array.isArray(s.toolResults)) {
       evidenceByGroup.push([gi, s.toolResults, false]);
     }
-  });
+  }
   for (const [group, parts, fromContent] of evidenceByGroup) {
     for (const part of parts) {
       if (!isRecord(part)) continue;

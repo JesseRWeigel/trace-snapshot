@@ -406,3 +406,12 @@ test('recorder does not silently flatten custom objects or discard hidden argume
   }
   assert.equal(getterReads, 0, 'capture should not evaluate argument accessors');
 });
+
+test('AI SDK sparse step evidence is not silently projected as a shorter run', () => {
+  const step = { toolCalls: [{ toolName: 'Read', input: {} }] };
+  assert.throws(() => fromAiSdkResult({ steps: new Array(1) }), /step 0: expected an object/);
+  const steps = [step];
+  steps.length = 2;
+  assert.throws(() => fromAiSdkResult({ steps }), /step 1: expected an object/);
+  assert.equal(fromAiSdkResult({ steps: [step, { toolCalls: [] }] }).steps.length, 1);
+});

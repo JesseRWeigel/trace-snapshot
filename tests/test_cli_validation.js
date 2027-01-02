@@ -366,3 +366,36 @@ test('match identifies missing arguments distinctly from explicit null and inher
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('match rejects imprecise exit-code evidence before comparing outcomes', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trace-exit-precision-'));
+  try {
+    const baseline = join(dir, 'baseline.json');
+    const actual = join(dir, 'actual.json');
+    const config = join(dir, 'config.json');
+    writeFileSync(config, '{"outcomes":"assert"}');
+    const save = (file, code) => writeFileSync(file,
+      '{"version":2,"steps":[{"tool":"Check","ok":false,"exitCode":' + code + '}]}');
+    // JSON.parse rounds these distinct integers to the same JS number.
+    save(baseline, '9007199254740992');
+    save(actual, '9007199254740993');
+    const collision = invoke('match', actual, baseline, '--preset', 'strict', '--config', config);
+    assert.equal(collision.status, 2, collision.stdout + collision.stderr);
+    assert.match(collision.stderr, /non-safe-integer exitCode/);
+    for (const malformed of ['-9007199254740993', '1.5', 'null', '"7"']) {
+      save(baseline, '7');
+      save(actual, malformed);
+      for (const [a,b] of [[actual,baseline],[baseline,actual]]) {
+        const result = invoke('match', a, b, '--preset', 'strict', '--config', config);
+        assert.equal(result.status, 2, result.stdout + result.stderr);
+        assert.match(result.stderr, /non-safe-integer exitCode/);
+      }
+    }
+    save(actual, '7');
+    assert.equal(invoke('match', actual, baseline, '--preset', 'strict', '--config', config).status, 0);
+    save(actual, '8');
+    assert.equal(invoke('match', actual, baseline, '--preset', 'strict', '--config', config).status, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -164,7 +164,31 @@ function cmdMatch(argv) {
 function loadCases(dir) {
   const casesFile = path.join(dir, 'cases.json');
   if (!fs.existsSync(casesFile)) die(`no cases.json in ${dir}`);
-  return JSON.parse(fs.readFileSync(casesFile, 'utf8'));
+  let spec;
+  try {
+    spec = JSON.parse(fs.readFileSync(casesFile, 'utf8'));
+  } catch (error) {
+    if (error instanceof SyntaxError) die(`${casesFile}: not valid JSON: ${error.message}`);
+    throw error;
+  }
+  // A successful matrix must contain actual, distinct fixture pairs with
+  // explicit expectations. An empty manifest previously exited 0.
+  if (!Array.isArray(spec?.cases) || spec.cases.length === 0) {
+    die(`${casesFile}: expected at least one case`);
+  }
+  const seen = new Set();
+  for (const c of spec.cases) {
+    if (typeof c?.dir !== 'string' || !c.dir.trim()) die(`${casesFile}: case needs a directory`);
+    const casePath = path.resolve(path.join(dir, c.dir));
+    if (seen.has(casePath)) die(`${casesFile}: duplicate case ${JSON.stringify(c.dir)}`);
+    seen.add(casePath);
+    for (const preset of PRESET_NAMES) {
+      if (!['pass', 'fail'].includes(c.expect?.[preset])) {
+        die(`${casesFile}: missing or invalid expectation for ${c.dir} (${preset})`);
+      }
+    }
+  }
+  return spec;
 }
 
 function cmdMatrix(argv) {

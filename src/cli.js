@@ -192,7 +192,17 @@ function loadCases(dir) {
 }
 
 function cmdMatrix(argv) {
-  const dir = positionalArgs(argv)[0] ?? path.join(ROOT, 'fixtures');
+  // Matrix is a validation command: a typo or discarded fixture path must
+  // never silently fall back to the passing bundled suite.
+  let json = false;
+  for (const option of argv.filter((arg) => arg.startsWith('-'))) {
+    if (option !== '--json') die(`unknown option ${option} for matrix`);
+    if (json) die('duplicate option --json');
+    json = true;
+  }
+  const positional = positionalArgs(argv);
+  if (positional.length > 1) die('matrix accepts at most one fixture directory');
+  const dir = positional[0] ?? path.join(ROOT, 'fixtures');
   const spec = loadCases(dir);
   const rows = [];
   let mismatches = 0;
@@ -213,7 +223,7 @@ function cmdMatrix(argv) {
     rows.push(row);
   }
 
-  if (argv.includes('--json')) {
+  if (json) {
     process.stdout.write(JSON.stringify({ cases: rows, mismatches }, null, 2) + '\n');
   } else {
     const w = Math.max(18, ...rows.map((r) => r.case.length));

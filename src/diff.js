@@ -6,7 +6,7 @@ import { canonicalJson } from './trace.js';
 const MARK = { equal: '  ', change: '~ ', delete: '- ', insert: '+ ' };
 
 function short(v, max = 72) {
-  const s = typeof v === 'string' ? v : canonicalJson(v);
+  const s = v === undefined ? '<missing>' : typeof v === 'string' ? v : canonicalJson(v);
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 

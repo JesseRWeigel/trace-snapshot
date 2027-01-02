@@ -178,10 +178,15 @@ function argDiff(e, a, cfg, normalisers) {
   const aa = comparableArgs(a.step, cfg, normalisers) ?? {};
   const keys = [...new Set([...Object.keys(ea), ...Object.keys(aa)])].sort();
   const diffs = [];
+  const own = (obj, key) => Object.hasOwn(obj, key) ? obj[key] : undefined;
   for (const k of keys) {
-    const x = canonicalJson(ea[k]);
-    const y = canonicalJson(aa[k]);
-    if (x !== y) diffs.push({ key: k, expected: ea[k], actual: aa[k], expectedRaw: e.step.args[k], actualRaw: a.step.args[k] });
+    const expected = own(ea, k);
+    const actual = own(aa, k);
+    // A missing key is distinct from a present JSON null, and an inherited
+    // property is not evidence of an argument at all.
+    if (Object.hasOwn(ea, k) !== Object.hasOwn(aa, k) || canonicalJson(expected) !== canonicalJson(actual)) {
+      diffs.push({ key: k, expected, actual, expectedRaw: own(e.step.args, k), actualRaw: own(a.step.args, k) });
+    }
   }
   return diffs;
 }

@@ -345,3 +345,24 @@ test('match fails closed on malformed explicit parallel batch IDs', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('match identifies missing arguments distinctly from explicit null and inherited keys', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trace-arg-diff-'));
+  try {
+    const baseline = join(dir, 'baseline.json');
+    const actual = join(dir, 'actual.json');
+    writeFileSync(baseline, '{"steps":[{"tool":"Read","args":{"filter":null,"constructor":null,"__proto__":null}}]}');
+    writeFileSync(actual, '{"steps":[{"tool":"Read","args":{}}]}');
+    for (const [runFile, baseFile, reverse] of [[actual, baseline, false], [baseline, actual, true]]) {
+      const result = invoke('match', runFile, baseFile, '--no-colour');
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.match(result.stdout, /different arguments \(__proto__, constructor, filter\)/);
+      for (const key of ['__proto__', 'constructor', 'filter']) {
+        assert.ok(result.stdout.includes('- ' + key + ': ' + (reverse ? '<missing>' : 'null')));
+        assert.ok(result.stdout.includes('+ ' + key + ': ' + (reverse ? 'null' : '<missing>')));
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

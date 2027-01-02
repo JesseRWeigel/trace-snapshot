@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, linkSync, symlinkSync, lstatSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, linkSync, symlinkSync, lstatSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -280,4 +280,39 @@ test('match rejects extra trace paths instead of ignoring them', () => {
   assert.equal(extra.status, 2, extra.stdout + extra.stderr);
   assert.match(extra.stderr, /exactly two/);
   assert.equal(extra.stdout, '');
+});
+
+test('matrix refuses empty or repeated fixture cases rather than certifying vacuous evidence', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trace-matrix-'));
+  try {
+    const spec = join(dir, 'cases.json');
+    const source = fixture('identical', 'baseline.trace.json');
+    const caseDir = join(dir, 'identical');
+    mkdirSync(caseDir);
+    for (const name of ['baseline.trace.json', 'run.trace.json']) {
+      writeFileSync(join(caseDir, name), readFileSync(source));
+    }
+    const valid = { dir: 'identical', kind: 'tolerated',
+      expect: { strict: 'pass', default: 'pass', loose: 'pass' } };
+    for (const [cases, expected] of [
+      [[], /at least one case/],
+      [[valid, valid], /duplicate case/],
+      [[valid, { ...valid, dir: "./identical" }], /duplicate case/],
+      [[{ ...valid, expect: { strict: 'pass', default: 'pass' } }], /missing or invalid expectation/],
+    ]) {
+      writeFileSync(spec, JSON.stringify({ cases }));
+      const result = invoke('matrix', dir, '--json');
+      assert.equal(result.status, 2, result.stdout + result.stderr);
+      assert.match(result.stderr, expected);
+      assert.equal(result.stdout, '');
+    }
+    writeFileSync(spec, JSON.stringify({ cases: [valid] }));
+    const result = invoke('matrix', dir, '--json');
+    assert.equal(result.status, 0, result.stderr);
+    const verdict = JSON.parse(result.stdout);
+    assert.equal(verdict.cases.length, 1);
+    assert.equal(verdict.mismatches, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
